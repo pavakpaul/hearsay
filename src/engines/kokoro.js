@@ -10,50 +10,67 @@ const cpuWorkers = self.crossOriginIsolated
 
 export const workersFor = ({ mode }) => (mode === 'gpu' ? 1 : cpuWorkers);
 
-const workers = []; // { worker, job }
-const queue = [];
-let nextId = 0;
+const workers = []; // { worker, mode, job }
+const queue = []; // { message, signal, rank, resolve, reject }
 let onProgress = () => {};
 
 export const setProgressListener = (listener) => (onProgress = listener);
 
-function startWorker() {
-  const slot = { worker: new Worker('kokoro-worker.js', { type: 'module' }) };
+function startWorker(mode) {
+  const slot = { worker: new Worker('kokoro-worker.js', { type: 'module' }), mode };
   slot.worker.onmessage = ({ data }) => {
     if (data.progress) return onProgress(data.progress);
+    if (data.error) return discard(slot, new Error(data.error));
     const { job } = slot;
     slot.job = undefined;
-    if (data.error) job.reject(new Error(data.error));
-    else job.resolve(data.value);
+    job.resolve(data.value);
     runQueue();
   };
-  slot.worker.onerror = (event) => {
-    slot.worker.terminate();
-    workers.splice(workers.indexOf(slot), 1);
-    slot.job?.reject(new Error(event.message || 'The speech engine crashed.'));
-    runQueue();
-  };
+  slot.worker.onerror = (event) => discard(slot, new Error(event.message || 'The speech engine crashed.'));
   workers.push(slot);
   return slot;
 }
 
+// Also after errors: a model that lost the graphics card, say, never recovers.
+function discard(slot, error) {
+  const index = workers.indexOf(slot);
+  if (index < 0) return;
+  slot.worker.terminate();
+  workers.splice(index, 1);
+  slot.job?.reject(error);
+  runQueue();
+}
+
 function runQueue() {
-  while (queue.length) {
-    if (queue[0].signal?.aborted) {
-      const { reject, signal } = queue.shift();
+  for (let i = queue.length - 1; i >= 0; i--) {
+    if (queue[i].signal?.aborted) {
+      const [{ reject, signal }] = queue.splice(i, 1);
       reject(signal.reason);
-      continue;
     }
-    const slot = workers.find(({ job }) => !job) ?? (workers.length < workersFor(queue[0].message) && startWorker());
+  }
+  while (queue.length) {
+    const next = queue.reduce((best, job) => (job.rank() < best.rank() ? job : best));
+    const { mode } = next.message;
+    // Each worker holds a whole model, so those for another mode have to go.
+    for (const slot of workers.filter((slot) => !slot.job && slot.mode !== mode)) {
+      slot.worker.terminate();
+      workers.splice(workers.indexOf(slot), 1);
+    }
+    const slot = workers.find(({ job }) => !job) ?? (workers.length < workersFor({ mode }) && startWorker(mode));
     if (!slot) return;
-    slot.job = queue.shift();
-    slot.worker.postMessage({ id: ++nextId, ...slot.job.message });
+    queue.splice(queue.indexOf(next), 1);
+    slot.job = next;
+    slot.worker.postMessage(next.message);
+    // Work in progress is finished and kept, unless it seems to hang.
+    next.signal?.addEventListener('abort', () => {
+      setTimeout(() => slot.job === next && discard(slot, next.signal.reason), 60_000);
+    });
   }
 }
 
-const call = (message, signal) =>
+const call = (message, signal, rank = () => 0) =>
   new Promise((resolve, reject) => {
-    queue.push({ message, signal, resolve, reject });
+    queue.push({ message, signal, rank, resolve, reject });
     runQueue();
   });
 
@@ -61,8 +78,6 @@ const call = (message, signal) =>
 // find it in the browser's storage.
 export const prepare = (mode, language) => call({ type: 'load', mode, language });
 
-export async function synthesize(text, { voice, mode }, signal) {
-  const audio = await call({ type: 'generate', text, voice, mode }, signal);
-  signal.throwIfAborted();
-  return audio;
-}
+// `rank` returns how urgent the text is at the moment; the lowest goes first.
+export const synthesize = (text, { voice, mode }, signal, rank) =>
+  call({ type: 'generate', text, voice, mode }, signal, rank);

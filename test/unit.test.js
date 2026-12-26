@@ -14,6 +14,11 @@ test('abbreviations do not end a sentence', () => {
   assert.deepEqual(chunkText('Dr. Smith met J. Doe. They talked.'), ['Dr. Smith met J. Doe.', 'They talked.']);
 });
 
+test('words that look like abbreviations can end a sentence', () => {
+  assert.deepEqual(chunkText('I said no. Then we left. See no. 5 there.'), ['I said no.', 'Then we left. See no. 5 there.']);
+  assert.deepEqual(chunkText('Choose plan B. 今天天气很好。'), ['Choose plan B.', '今天天气很好。']);
+});
+
 test('paragraphs stay separate, and unspeakable ones are dropped', () => {
   assert.deepEqual(chunkText('A heading\n\n * * * \nSome  body\ttext.'), ['A heading', 'Some body text.']);
   assert.deepEqual(chunkText(' \n--- '), []);
@@ -31,6 +36,8 @@ test('base URLs are normalized from whatever was pasted', () => {
   const cases = {
     'http://host:8880/web/': 'http://host:8880/v1',
     'host:8880': 'http://host:8880/v1',
+    'api.example.com/openai/v1': 'https://api.example.com/openai/v1',
+    'nas.local:8880': 'http://nas.local:8880/v1',
     '192.168.0.2:8880/web': 'http://192.168.0.2:8880/v1',
     'https://api.example.com/v1/audio/speech': 'https://api.example.com/v1',
     ' https://example.com/openai/v1/ ': 'https://example.com/openai/v1',
@@ -85,6 +92,6 @@ test('file names are safe', () => {
 test('short chunks hold about one sentence', () => {
   const sentence = 'Browsers can now run small neural networks on their own computers.';
   const chunks = chunk(`${sentence} ${sentence} Yes. No. Maybe.`, undefined, true).map((c) => c.text);
-  assert.deepEqual(chunks, [sentence, `${sentence} Yes.`, 'No. Maybe.']);
+  assert.deepEqual(chunks, [sentence, `${sentence} Yes. No.`, 'Maybe.']);
   assert.ok(chunk('word '.repeat(200), undefined, true).every((c) => c.text.length <= 150));
 });

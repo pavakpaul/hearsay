@@ -1,5 +1,6 @@
 import * as esbuild from 'esbuild';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { REVISION } from './src/lib/revision.js';
 
 const watch = process.argv.includes('--watch');
 const TRANSFORMERS = 'node_modules/@huggingface/transformers/dist';
@@ -17,6 +18,45 @@ const noRemoteCode = {
     });
   },
 };
+
+// kokoro-js downloads voices from whatever is newest and stores failed downloads
+// as if they were voices. It also doesn't export how it phonemizes English.
+const patchedKokoro = {
+  name: 'patched-kokoro',
+  setup(build) {
+    build.onLoad({ filter: /kokoro-js\/dist\/kokoro\.js$/ }, async ({ path }) => {
+      let contents = await readFile(path, 'utf8');
+      for (const [from, to] of [
+        ['/resolve/main/voices/', `/resolve/${REVISION}/voices/`],
+        ['const r=await fetch(a),n=await r.arrayBuffer();',
+          'const r=await fetch(a);if(!r.ok)throw new Error(`The voice could not be downloaded (${r.status}).`);const n=await r.arrayBuffer();'],
+        ['async function m(e,a="a",t=!0){', 'export{m as phonemize};async function m(e,a="a",t=!0){'],
+      ]) {
+        if (contents.split(from).length !== 2) throw new Error(`Not found once in kokoro-js: ${from}`);
+        contents = contents.replace(from, () => to);
+      }
+      return { contents, loader: 'js' };
+    });
+  },
+};
+
+// Copies the license of every package that ended up in the build.
+async function copyLicenses(inputs, outdir) {
+  // Transformers.js contains these three.
+  const packages = new Set(['onnxruntime-web', 'onnxruntime-common', '@huggingface/jinja']);
+  for (const path of inputs) {
+    const name = path.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
+    if (name) packages.add(name);
+  }
+  await cp('licenses', `${outdir}/licenses`, { recursive: true }); // those that packages leave out
+  for (const name of [...packages].sort()) {
+    const { version, license } = JSON.parse(await readFile(`node_modules/${name}/package.json`, 'utf8'));
+    const files = (await readdir(`node_modules/${name}`)).filter((file) => /^(licen[sc]e|copying|notice)/i.test(file));
+    const texts = await Promise.all(files.map((file) => readFile(`node_modules/${name}/${file}`, 'utf8')));
+    if (!files.length && !name.startsWith('onnxruntime')) throw new Error(`No license file in ${name}. Add it to licenses/.`);
+    await writeFile(`${outdir}/licenses/${name.replace('/', '-')}.txt`, [`${name} ${version}, ${license}`, ...texts].join('\n\n'));
+  }
+}
 
 const targets = { chrome: 'dist', firefox: 'dist-firefox' };
 
@@ -102,9 +142,14 @@ for (const [browser, outdir] of Object.entries(targets)) {
     legalComments: 'eof',
     logLevel: 'warning',
     logOverride: { 'empty-import-meta': 'silent' },
-    plugins: [noRemoteCode, trimmedEspeak],
+    plugins: [noRemoteCode, patchedKokoro, trimmedEspeak],
+    metafile: true,
   };
   if (watch) await (await esbuild.context(options)).watch();
-  else await esbuild.build(options);
+  else {
+    const { metafile } = await esbuild.build(options);
+    const used = Object.values(metafile.outputs).flatMap(({ inputs }) => Object.keys(inputs).filter((path) => inputs[path].bytesInOutput));
+    await copyLicenses(used, outdir);
+  }
   console.log(`Built ${outdir} for ${browser}`);
 }

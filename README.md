@@ -23,7 +23,7 @@ Hearsay was made so that listening to a page doesn't mean sharing it.
 
 - With the default voice, your text stays on your computer. The only downloads are the voice model and voices, from Hugging Face, and the Japanese dictionary, from jsDelivr, if you choose Japanese. Those sites see a download request, never your text.
 - If you choose a server or OpenAI instead, the text you have read aloud goes there and nowhere else. To stay private, use a server of your own.
-- Hearsay can't see the pages you visit. It gets access to a page only when you use it there, and takes only the selected text.
+- Hearsay doesn't look at the pages you visit. It reads a page only when you use it there, and takes only the selected text. If you set up a server, the browser also asks you to allow access to that server's address.
 
 [PRIVACY.md](PRIVACY.md) has the details.
 
@@ -57,7 +57,7 @@ npm run watch      # rebuild when files in src change
 npm test           # unit tests
 npx playwright install chromium
 npm run test:e2e   # the built extension in Chromium, against a fake server
-npm run package    # hearsay-chrome.zip and hearsay-firefox.zip for the stores
+npm run package    # hearsay-chrome.zip and hearsay-firefox.zip for releases and stores
 node test/firefox.mjs   # the built extension in Firefox; needs Firefox and geckodriver
 ```
 

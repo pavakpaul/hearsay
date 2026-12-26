@@ -36,6 +36,8 @@ function convert(text) {
 export function espeakToPhonemes(text, voice) {
   if (espeak.worker.set_voice(voice, voice) !== 0) throw new Error(`eSpeak has no voice "${voice}".`);
   return text
+    .replace(/[！-～]/g, (wide) => wide.normalize('NFKC'))
+    .replace(/[\u200C\u200D]/g, '')
     .replace(/«\s*/g, '“')
     .replace(/\s*»/g, '”')
     .split(PUNCTUATION)

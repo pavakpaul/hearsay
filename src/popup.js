@@ -50,6 +50,7 @@ function showSelection() {
 }
 
 async function render(state = { status: 'idle' }) {
+  if (state.status === 'error') send('background', 'errorSeen').catch(() => {});
   latest = state;
   const active = ['loading', 'playing', 'paused'].includes(state.status);
   if (active) await showText(state.readingId);
@@ -59,6 +60,8 @@ async function render(state = { status: 'idle' }) {
   $('read').hidden = active;
   $('read').disabled = !selection;
   $('controls').hidden = !active;
+  // Keep the keyboard's place when its button has just been replaced.
+  if (document.activeElement?.closest('[hidden]')) $(active ? 'toggle' : 'read').focus();
   $('toggle').textContent = state.status === 'paused' ? 'Resume' : 'Pause';
   $('back').disabled = !state.index;
   $('next').disabled = state.index + 1 >= state.total;
@@ -119,4 +122,8 @@ try {
 } catch (error) {
   hint = error.message;
 }
-render((await send('player', 'state')) ?? undefined);
+const { error } = await chrome.storage.session.get('error');
+const state = await send('player', 'state');
+// The player's own error may be an old one that has been shown.
+if (error) render({ status: 'error', error });
+else render(state?.status === 'error' ? { ...state, status: 'idle', error: undefined } : state);

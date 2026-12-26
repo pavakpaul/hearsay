@@ -1,14 +1,14 @@
 import { AutoTokenizer, RawAudio, StyleTextToSpeech2Model, env } from '@huggingface/transformers';
-import { KokoroTTS } from 'kokoro-js';
+import { KokoroTTS, phonemize } from 'kokoro-js'; // build.mjs adds phonemize
 import { loadEspeak } from './g2p/espeak.js';
 import { toPhonemes } from './g2p/index.js';
 import { loadJapanese } from './g2p/japanese.js';
 import { LANGUAGES } from './lib/languages.js';
 import { KOKORO_MODES } from './lib/settings.js';
+import { REVISION } from './lib/revision.js';
 import { splitPhonemes } from './lib/text.js';
 
 const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
-const REVISION = '1939ad2a8e416c0acfeecc08a694d14ef25f2231';
 
 env.allowLocalModels = false;
 env.backends.onnx.wasm.wasmPaths = {
@@ -103,10 +103,11 @@ function loadLanguage(language) {
 
 async function speak(tts, text, voice) {
   const language = voice[0];
-  if (LANGUAGES[language].locale === 'en') return tts.generate(text, { voice });
   await loadLanguage(language);
+  const english = LANGUAGES[language].locale === 'en';
   const parts = [];
-  for (const phonemes of splitPhonemes(await toPhonemes(text, language))) {
+  // Written-out numbers can make a section several times too long for the model.
+  for (const phonemes of splitPhonemes(await (english ? phonemize : toPhonemes)(text, language))) {
     const { input_ids } = tts.tokenizer(phonemes, { truncation: true });
     parts.push((await tts.generate_from_ids(input_ids, { voice })).audio);
   }
@@ -137,14 +138,11 @@ function explain(error, mode) {
   return mode === 'gpu' ? `${message} Try a model that runs on the processor.` : message;
 }
 
-// One job at a time: the model can't run concurrently.
-let queue = Promise.resolve();
-self.onmessage = ({ data }) => {
-  queue = queue.then(async () => {
-    try {
-      self.postMessage({ id: data.id, value: await handlers[data.type](data) });
-    } catch (error) {
-      self.postMessage({ id: data.id, error: explain(error, data.mode) });
-    }
-  });
+// Gets one job at a time: the model can't run concurrently.
+self.onmessage = async ({ data }) => {
+  try {
+    self.postMessage({ value: await handlers[data.type](data) });
+  } catch (error) {
+    self.postMessage({ error: explain(error, data.mode) });
+  }
 };

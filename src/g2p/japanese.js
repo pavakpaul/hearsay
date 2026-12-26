@@ -66,6 +66,12 @@ const NUMERALS = {
   三百: 'さんびゃく', 六百: 'ろっぴゃく', 八百: 'はっぴゃく', 三千: 'さんぜん', 八千: 'はっせん', 一千: 'いっせん', 一兆: 'いっちょー',
 };
 
+// Days of the month, and numbers of days, with readings of their own.
+const DAYS = {
+  2: 'ふつか', 3: 'みっか', 4: 'よっか', 5: 'いつか', 6: 'むいか', 7: 'なのか', 8: 'ようか', 9: 'ここのか', 10: 'とおか',
+  14: '十よっか', 20: 'はつか', 24: '二十よっか',
+};
+
 function readNumber(kanji, next) {
   const kana = kanji.replace(/[三六八]百|[一三八]千|一兆|./gu, (part) => NUMERALS[part]);
   // Months and hours use other readings: しがつ, くじ.
@@ -105,6 +111,8 @@ export function japaneseToPhonemes(text) {
     .normalize('NFKC')
     .replace(/(?<=\d),(?=\d{3})/g, '')
     .replace(/(?<=\d)\s*[〜~](?=\s*\d)/g, 'から')
+    .replace(/(?<=月\s*)1日(?!間)/g, 'ついたち')
+    .replace(/(?<![\d.])(?:[2-9]|10|14|20|24)日/g, (day) => DAYS[parseInt(day, 10)])
     .replace(/(\d+)\.(\d+)/g, (_, a, b) => `${toKanjiNumber(a)}点${[...b].map((d) => DIGITS[d]).join('')}`)
     .replace(/\d+/g, toKanjiNumber)
     .replace(/%/g, 'パーセント');
@@ -119,7 +127,7 @@ export function japaneseToPhonemes(text) {
     const words = [];
     for (let i = 0; i < tokens.length; i++) {
       let numeral = '';
-      while (tokens[i]?.pos_detail_1 === '数' && [...tokens[i].surface_form].every((c) => NUMERALS[c])) {
+      while (tokens[i] && (tokens[i].pos_detail_1 === '数' || tokens[i].surface_form === '〇') && [...tokens[i].surface_form].every((c) => NUMERALS[c])) {
         numeral += tokens[i++].surface_form;
       }
       if (numeral) words.push(readNumber(numeral, tokens[i]?.surface_form ?? ''));

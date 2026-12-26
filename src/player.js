@@ -51,7 +51,9 @@ function startClip({ clips, chunks, engine, config }, index, signal) {
   if (!clips[index]) {
     const { text, language } = chunks[index];
     const voice = config.voices?.[language] ?? config.voice;
-    const clip = engine.synthesize(text, { ...config, voice }, signal);
+    // What is about to be heard goes first, then the rest in order.
+    const rank = () => (session?.clips === clips && index >= session.index ? index - session.index : 1000 + index);
+    const clip = engine.synthesize(text, { ...config, voice }, signal, rank);
     clips[index] = clip;
     clip.catch(() => {
       if (clips[index] === clip) delete clips[index]; // allow a retry
@@ -82,7 +84,11 @@ async function save(from) {
     const mp3 = createMp3();
     for (let i = 0; i < job.total; i++) {
       for (let next = i + 1; next < Math.min(i + workerCount(from), job.total); next++) startClip(from, next, signal);
-      await mp3.add(await getClip(from, i, signal));
+      const clip = await getClip(from, i, signal);
+      await mp3.add(clip).catch(() => {
+        delete from.clips[i];
+        throw new Error(NOT_AUDIO);
+      });
       signal.throwIfAborted();
       job.done++;
       setState(state);
@@ -123,9 +129,12 @@ async function startAudio(current) {
   if (session === current && !current.paused) setState(describe('playing'));
 }
 
+const NOT_AUDIO = 'What was generated is not audio that this browser can play.';
+
 function fail(current, error) {
   // Pausing or skipping interrupts play(), which is not a failure.
-  if (session === current && error.name !== 'AbortError') stop({ status: 'error', error: error.message });
+  // NotSupportedError is about the audio, which onerror handles.
+  if (session === current && !/^(Abort|NotSupported)Error$/.test(error.name)) stop({ status: 'error', error: error.message });
 }
 
 async function playFrom(index) {
@@ -146,9 +155,16 @@ async function playFrom(index) {
     audio.defaultPlaybackRate = audio.playbackRate = current.speed;
     if (!current.paused) await startAudio(current);
   } catch (error) {
-    fail(current, error);
+    if (current.index === index) fail(current, error); // else it was skipped
   }
 }
+
+audio.onerror = () => {
+  if (!session || !audio.src) return;
+  if (/MediaSink/.test(audio.error.message)) return; // no sound device: Firefox carries on without
+  delete session.clips[session.index]; // so that trying again can help
+  fail(session, new Error(NOT_AUDIO));
+};
 
 audio.onended = () => {
   if (!session) return;
@@ -219,6 +235,9 @@ listen('player', {
     clearTimeout(idleTimer);
     try {
       await kokoro.prepare(mode, language);
+      // Saved from here, because the settings page may have been closed.
+      await send('background', 'prepared', { mode, language });
+      return true;
     } finally {
       preparing--;
       if (!session) setState(state);

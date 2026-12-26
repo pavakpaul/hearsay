@@ -14,6 +14,7 @@ export async function ensurePlayer() {
     keepAlive ??= setInterval(() => chrome.runtime.getPlatformInfo(), 10_000);
     return;
   }
+  if (creating) return creating; // it exists before it can receive messages
   const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
   if (contexts.length) return;
   creating ??= chrome.offscreen
@@ -36,5 +37,14 @@ export function releasePlayer() {
 }
 
 // Firefox also has users agree to page text being sent to a server.
-export const requestAccess = (origins) =>
-  chrome.permissions.request(__FIREFOX__ ? { origins, data_collection: ['websiteContent'] } : { origins });
+const access = (origins) => (__FIREFOX__ ? { origins, data_collection: ['websiteContent'] } : { origins });
+
+export const requestAccess = (origins) => chrome.permissions.request(access(origins));
+export const hasAccess = (origins) => chrome.permissions.contains(access(origins));
+
+// Gives up access to servers that are no longer used.
+export async function keepAccess(origins) {
+  const { origins: granted = [] } = await chrome.permissions.getAll();
+  const unused = granted.filter((origin) => !origins.includes(origin));
+  if (unused.length) await chrome.permissions.remove({ origins: unused }).catch(() => {});
+}

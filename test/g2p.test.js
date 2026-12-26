@@ -8,7 +8,7 @@ import { loadEspeak } from '../src/g2p/espeak.js';
 import { toPhonemes } from '../src/g2p/index.js';
 import { loadJapanese } from '../src/g2p/japanese.js';
 import { chunkText } from '../src/lib/text.js';
-import { languageOf, LANGUAGES, latinPart, planLanguages } from '../src/lib/languages.js';
+import { isReadable, languageOf, LANGUAGES, latinPart, planLanguages } from '../src/lib/languages.js';
 
 const modules = new URL('../node_modules/', import.meta.url);
 const bytes = (buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
@@ -31,6 +31,7 @@ const cases = {
   j: {
     '日本の首都は東京です。': 'ɲiʔpoɴ no ɕɨto βa toːkʲoː desɨ.',
     '9時に水を飲みましょう。': 'kɯ ʥi ɲi mʲizɨ o nomʲi maɕoː.',
+    '2〇〇': 'ɲiʣeɾoʣeɾo',
     '3月に600円': 'saŋɡaʦɨ ɲi ɾoʔpʲakɯ eɴ',
   },
 };
@@ -89,4 +90,20 @@ test('a mixed selection switches language between sentences', () => {
   assert.deepEqual(chunks.map((c) => [c.language, c.startsParagraph]), [['a', true], ['z', true], ['a', false]]);
   const japanese = '東京。日本の首都です。';
   assert.equal(languageOf('東京。', plan(japanese)), 'j', 'characters alone, in a Japanese text');
+});
+
+test('a Chinese sentence next to Japanese ones stays Chinese', () => {
+  const text = '我们今天去公园散步。日本の首都は東京です。明日は雨です。';
+  assert.equal(languageOf('我们今天去公园散步。', plan(text)), 'z');
+});
+
+test('only text in a writing system that Kokoro knows is readable', () => {
+  for (const text of ['Hi', '你好', 'नमस्ते', 'カ', '2024', '안녕 hello']) assert.ok(isReadable(text), text);
+  for (const text of ['안녕하세요', 'Привет', 'مرحبا']) assert.ok(!isReadable(text), text);
+});
+
+test('fullwidth digits and days of the month', async () => {
+  assert.equal(await toPhonemes('Hay ２０ casas', 'e'), await toPhonemes('Hay 20 casas', 'e'));
+  assert.equal(await toPhonemes('4月1日', 'j'), 'ɕiɡaʦɨ ʦɨitaʨi');
+  assert.equal(await toPhonemes('2日', 'j'), await toPhonemes('ふつか', 'j'));
 });

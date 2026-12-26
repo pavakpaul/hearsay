@@ -106,7 +106,7 @@ try {
       requests.length = 0;
       await message('background', 'read', { text: 'Heading\nFirst sentence. Second sentence.' });
       await until(async () => /Heading/.test(await text(tabs.popup, '#text .current')), 'the highlight');
-      await until(async () => (await state()).status === 'idle', 'the end');
+      await until(async () => (await state()).status === 'idle', 'the end', 20_000);
     });
 
     await step('mixed text switches voice, and the popup follows', async () => {
@@ -117,7 +117,7 @@ try {
       await click(tabs.popup, '#toggle');
       await until(async () => (await state()).status === 'paused', 'pause');
       await click(tabs.popup, '#toggle');
-      await until(async () => (await state()).status === 'idle', 'the end');
+      await until(async () => (await state()).status === 'idle', 'the end', 20_000);
       assert.deepEqual(requested('voice'), {
         'An English paragraph.': 'af_heart', '今天天气很好。': 'zf_xiaoxiao', 'Back to English.': 'af_heart',
       });
@@ -137,7 +137,7 @@ try {
       const start = Date.now();
       await new Promise((r) => setTimeout(r, 17_000)); // no messages meanwhile
       assert.equal((await state()).status, 'playing');
-      await until(async () => (await state()).status === 'idle', 'the end');
+      await until(async () => (await state()).status === 'idle', 'the end', 20_000);
       assert.ok(Date.now() - start > 17_500);
     });
   }

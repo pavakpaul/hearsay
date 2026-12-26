@@ -1,7 +1,7 @@
 import { listVoices } from './engines/openai.js';
 import { LANGUAGES, voiceName } from './lib/languages.js';
 import { listen, send } from './lib/messages.js';
-import { requestAccess } from './lib/platform.js';
+import { hasAccess, keepAccess, requestAccess } from './lib/platform.js';
 import {
   KOKORO_MODES, loadSettings, normalizeBaseUrl, originPattern, PROVIDERS, saveSettings, voiceFor,
 } from './lib/settings.js';
@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const provider = () => $('form').elements.provider.value;
 const settings = await loadSettings();
 let busy = false;
+let testing = false; // whether the player's state is about our test
 let serverVoices = []; // listed by the Kokoro server
 
 function status(text, isError = false) {
@@ -82,7 +83,8 @@ function render() {
   $('key-optional').hidden = id === 'openai';
   const downloads = local ? missingDownloads() : [];
   $('save').textContent = downloads.length ? `Download ${downloads.join(' and ')}, then test` : 'Save and test';
-  $('save').disabled = $('load-voices').disabled = busy;
+  // What is being saved mustn't change meanwhile.
+  for (const element of $('form').elements) element.disabled = busy;
 }
 
 function showProvider() {
@@ -115,6 +117,7 @@ function keepEdits() {
 async function connect(id) {
   const config = settings[id];
   config.baseUrl = normalizeBaseUrl(config.baseUrl);
+  if (id === 'openai' && !config.apiKey) throw new Error('Enter your OpenAI API key.');
   $('baseUrl').value = config.baseUrl;
   const origins = [originPattern(config.baseUrl)];
   if (!(await requestAccess(origins))) {
@@ -124,6 +127,8 @@ async function connect(id) {
 }
 
 async function run(task) {
+  const focused = document.activeElement;
+  testing = false;
   busy = true;
   render();
   try {
@@ -134,6 +139,7 @@ async function run(task) {
     busy = false;
     $('progress').hidden = true;
     render();
+    if (document.activeElement === document.body) focused.focus();
   }
 }
 
@@ -152,15 +158,21 @@ $('form').onsubmit = (event) => {
     if (id === 'browser') {
       const { mode, language } = settings.browser;
       status(missingDownloads().length ? 'Downloading. This happens only once.' : 'Loading the model…');
-      await send('background', 'prepare', { mode, language });
+      // Saved first: if this page is closed now, no text may go to the old server.
+      await saveSettings({ provider: id, browser: settings.browser });
+      await send('background', 'ensurePlayer');
+      // Asks the player directly, as Chrome stops background work after 5 minutes.
+      if (!(await send('player', 'prepare', { mode, language }))) throw new Error('The download was interrupted. Try again.');
       settings.modelReady[mode] = true;
       settings.languageReady[language] = true;
     } else {
-      const config = await connect(id);
-      if (!config.model || !(config.voice || hasLanguages(id))) throw new Error('Enter a model and a voice.');
-      if (id === 'openai' && !config.apiKey) throw new Error('Enter your OpenAI API key.');
+      if (!settings[id].model) throw new Error('Enter a model.');
+      if (!hasLanguages(id) && !settings[id].voice) throw new Error('Enter a voice.');
+      await connect(id);
     }
     await saveSettings({ provider: id, [id]: settings[id], wakeDelay: Number($('wakeDelay').value) });
+    await keepAccess(id === 'browser' ? [] : [originPattern(settings[id].baseUrl)]);
+    testing = true;
     status('Saved. Generating a test…');
     const language = hasLanguages(id) ? settings[id].language : 'a';
     await send('background', 'read', { text: LANGUAGES[language].sample, language, fresh: true });
@@ -181,8 +193,8 @@ $('load-voices').onclick = () =>
 
 listen('ui', {
   state({ state }) {
-    if (state.status === 'playing') status('Saved. Playing.');
-    if (state.status === 'idle' && !busy) status('Saved. You can now select text on any page and read it aloud.');
+    if (testing && state.status === 'playing') status('Saved. Playing.');
+    if (testing && state.status === 'idle' && !busy) status('Saved. You can now select text on any page and read it aloud.');
     if (state.status === 'error') status(state.error, true);
   },
   progress({ done, total }) {
@@ -193,13 +205,37 @@ listen('ui', {
   },
 });
 
+// A key is only for the server it was entered for.
+let host;
+const hostOf = (address) => {
+  try {
+    return new URL(normalizeBaseUrl(address)).hostname;
+  } catch {
+    return '';
+  }
+};
+$('baseUrl').onfocus = () => (host = hostOf($('baseUrl').value));
+$('baseUrl').onchange = () => {
+  const previous = host;
+  host = hostOf($('baseUrl').value);
+  if (!previous || host === previous) return;
+  serverVoices = [];
+  if ($('apiKey').value) {
+    $('apiKey').value = '';
+    status('The API key was cleared, because it belongs to the previous server.');
+  }
+  keepEdits();
+  showVoices();
+};
+
 $('language').append(...Object.entries(LANGUAGES).map(([id, { name }]) => new Option(name, id)));
 $('wakeDelay').value = settings.wakeDelay;
 $('form').elements.provider.value = settings.provider;
 
 const gpu = await hasGpu();
 $('mode').options[0].disabled = !gpu;
-$('mode').value = settings.browser.mode || (gpu ? 'gpu' : 'cpu');
+$('mode').value = settings.browser.mode || 'gpu';
+if ($('mode').value === 'gpu' && !gpu) $('mode').value = 'cpu';
 $('gpu-note').textContent = gpu
   ? 'The graphics card is usually fastest. If it sounds wrong or fails, use the processor.'
   : __FIREFOX__ && !navigator.gpu
@@ -207,3 +243,10 @@ $('gpu-note').textContent = gpu
     : 'No supported graphics card was found. The full model is faster than the compact one.';
 settings.browser.mode = $('mode').value;
 showProvider();
+$('form').hidden = false;
+
+// Reading opens this page when something is missing; say what.
+const current = settings[settings.provider];
+if (current.baseUrl && !(await hasAccess([originPattern(current.baseUrl)]))) {
+  status(`Hearsay needs permission to contact ${new URL(current.baseUrl).host}. Choose Save and test to allow it.`, true);
+}

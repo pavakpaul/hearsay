@@ -3,9 +3,9 @@ on:
   push:
     tags: ['v*']
 permissions:
-  contents: write
+  contents: read
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,6 +20,24 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run package
-      - run: gh release create "$GITHUB_REF_NAME" hearsay-chrome.zip hearsay-firefox.zip --verify-tag --title "Hearsay ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
+      - run: cp .github/release-notes.md .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            hearsay-*.zip
+            release-notes.md
+  # Separate, so that no package's code runs where releases can be changed.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - run: gh release create "$GITHUB_REF_NAME" hearsay-chrome.zip hearsay-firefox.zip --verify-tag --title "Hearsay ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { requested, startServer, step, until } from './helpers.mjs';
 
 const { HEARSAY_SERVER, SCREENSHOTS } = process.env;
-const suite = process.argv[2] ?? 'fake'; // fake, features, server or kokoro; safe to run side by side
+const suite = process.argv[2] ?? 'fake'; // fake, features, mishaps, server or kokoro; safe to run side by side
 const { base, fake, requests, server } = await startServer();
 
 // Permission prompts can't be clicked in a test, so grant access up front.
@@ -125,7 +125,6 @@ try {
       await page.evaluate(() => document.body.append('Not read before.')); // else its audio is reused
       await clickMenu();
       await until(async () => /400\. Bad voice/.test(await popup.textContent('#now')), 'error text');
-      assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), '!');
       fake.failing = false;
     });
 
@@ -296,6 +295,70 @@ try {
     });
   }
 
+  if (suite === 'mishaps') {
+    const readText = (text) => worker.evaluate((text) => {
+      chrome.contextMenus.onClicked.dispatch({ selectionText: text }, { id: -1 });
+    }, text);
+    const shows = (pattern) => until(async () => pattern.test(await popup.textContent('#now')), String(pattern));
+    const badge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
+
+    await step('an API key is not sent to another server', async () => {
+      await options.check('[value=custom]');
+      await options.fill('#baseUrl', base);
+      await options.fill('#apiKey', 'secret');
+      await options.click('#save');
+      await status(/select text on any page/);
+      await options.fill('#baseUrl', 'api.example.com');
+      await options.locator('#baseUrl').blur();
+      assert.equal(await options.inputValue('#apiKey'), '');
+      assert.match(await options.textContent('#status'), /key was cleared/);
+      await options.reload();
+      await until(() => options.isVisible('#form'), 'the settings');
+      assert.equal(await options.inputValue('#apiKey'), 'secret', 'what was saved is still there');
+    });
+
+    await step('answers that are not audio are explained, and trying again works', async () => {
+      for (const [answer, message] of [
+        ['page', /did not answer with audio/], ['redirect', /redirects to another address/], ['noise', /not audio that this browser/],
+      ]) {
+        fake.answer = answer;
+        await readText('The same text.');
+        await shows(message);
+      }
+      fake.answer = 'audio';
+      await readText('The same text.');
+      await until(async () => (await state()).status === 'playing', 'playback');
+      await until(async () => (await state()).status === 'idle', 'the end');
+      assert.ok(!requests.some(({ url }) => url.includes('elsewhere')));
+    });
+
+    await step('an error waits until the popup is opened', async () => {
+      await popup.goto('about:blank');
+      await worker.evaluate(() => (chrome.action.openPopup = async () => {})); // else it opens by itself
+      await readText('---');
+      await until(async () => (await badge()) === '!', 'the badge');
+      await popup.goto(`${origin}/popup.html`);
+      await shows(/no text to read/);
+      await until(async () => (await badge()) === '', 'the badge to go');
+      await popup.reload();
+      await until(async () => !/no text to read/.test(await popup.textContent('#now')), 'the error to go');
+    });
+
+    await step('closing the settings during a download does not leave the old server in use', async () => {
+      await options.check('[value=browser]');
+      await options.selectOption('#mode', 'compact');
+      await options.click('#save');
+      assert.ok(await options.isDisabled('[value=custom]'), 'nothing can be changed meanwhile');
+      await new Promise((r) => setTimeout(r, 300));
+      await options.close();
+      requests.length = 0;
+      await readText('Private text.');
+      await until(() => context.pages().find((p) => p.url().endsWith('/options.html')), 'the settings to open');
+      assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('provider')).provider), 'browser');
+      assert.equal(requests.length, 0);
+    });
+  }
+
   if (suite === 'server') {
     assert.ok(HEARSAY_SERVER, 'Set HEARSAY_SERVER');
     await step('a real server works', async () => {
@@ -346,7 +409,30 @@ try {
       await until(async () => (await state())?.status === 'playing', 'mixed text to play', 20_000);
       await until(async () => (await state()).status === 'idle', 'mixed text to finish', 20_000);
       assert.equal(await voiceUsed('これは日本語の文章です。今日は天気がいいですね。'), 'none');
-      assert.match(await worker.evaluate(() => chrome.action.getTitle({})), /To read Japanese, choose it once/);
+      await worker.evaluate(() => chrome.contextMenus.onClicked.dispatch({ selectionText: 'これは日本語です。' }, { id: -1 }));
+      await until(async () => /To read Japanese, choose it once/.test(await popup.textContent('#now')), 'the error');
+      if (language !== 'a') return;
+
+      const sentences = 'One two three four. Two three four five. Three four five six. Four five six seven. Five six seven eight. ';
+      await worker.evaluate((text) => chrome.contextMenus.onClicked.dispatch({ selectionText: text }, { id: -1 }), sentences.replaceAll('. ', '.\n').repeat(3));
+      await until(async () => (await state())?.status === 'playing', 'playback', 20_000);
+      for (let i = 0; i < 9; i++) await press('next');
+      const skipped = Date.now();
+      await until(async () => (await state()).status === 'playing', 'the section skipped to', 20_000);
+      console.log(`  after skipping 9 sections, speech after ${Date.now() - skipped} ms`);
+      await press('stop');
+
+      // As phonemes, this is far longer than what the model takes at once.
+      const seconds = await options.evaluate((text) => new Promise((resolve, reject) => {
+        const engine = new Worker('kokoro-worker.js', { type: 'module' });
+        engine.onmessage = ({ data }) => {
+          if (data.error) reject(new Error(data.error));
+          if (data.value) resolve((data.value.size - 44) / 4 / 24000);
+        };
+        engine.postMessage({ type: 'generate', text, voice: 'af_heart', mode: 'compact' });
+      }), 'NASA, FBI, CIA, HTTP, HTML, WWW and XML. '.repeat(7));
+      console.log(`  a long section became ${seconds.toFixed(1)} s of speech`);
+      assert.ok(seconds > 36, 'nothing is cut off');
     });
   }
 

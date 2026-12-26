@@ -1,6 +1,6 @@
 import { listen, send } from './lib/messages.js';
-import { ensurePlayer } from './lib/platform.js';
-import { languageOf, LANGUAGES, latinPart, planLanguages } from './lib/languages.js';
+import { ensurePlayer, hasAccess } from './lib/platform.js';
+import { isReadable, languageOf, LANGUAGES, latinPart, planLanguages } from './lib/languages.js';
 import { chunkText } from './lib/text.js';
 import { loadSettings, originPattern, saveSettings, voiceFor } from './lib/settings.js';
 
@@ -52,6 +52,7 @@ async function tabSelection(tab) {
 
 // Works out which languages to read the text in, and with which voices.
 async function planVoices(text, config, language) {
+  if (!isReadable(text)) throw new Error('Kokoro can\'t read the language of this text.');
   if (language || !config.matchLanguage) return { voice: voiceFor(config, language ?? config.language) };
   const { isReliable, languages } = await chrome.i18n.detectLanguage(latinPart(text).slice(0, 2000));
   const [top] = languages.sort((a, b) => b.percentage - a.percentage);
@@ -79,7 +80,7 @@ async function prepareRequest(text, language) {
     }
     config = { mode: config.mode, ...voices };
   } else {
-    const allowed = config.baseUrl && (await chrome.permissions.contains({ origins: [originPattern(config.baseUrl)] }));
+    const allowed = config.baseUrl && (await hasAccess([originPattern(config.baseUrl)]));
     if (!allowed) return openSetup();
     if (provider === 'kokoro') config = { ...config, ...(await planVoices(text, config, language)) };
   }
@@ -106,12 +107,16 @@ const openSetup = () => chrome.runtime.openOptionsPage();
 function report(promise) {
   promise.catch((error) => {
     send('ui', 'state', { state: { status: 'error', error: error.message } }).catch(() => {});
+    chrome.action.openPopup?.().catch(() => {}); // not possible everywhere; there is a badge too
   });
 }
 
 const BADGES = { loading: '…', playing: '▶', paused: '❚❚', error: '!' };
 
+// Errors stay available for the popup, which is usually closed when they happen.
 function showBadge({ status, error }) {
+  if (error) chrome.storage.session.set({ error });
+  else chrome.storage.session.remove('error');
   chrome.action.setBadgeText({ text: BADGES[status] ?? '' });
   chrome.action.setBadgeBackgroundColor({ color: status === 'error' ? '#b3261e' : '#1f6f5c' });
   chrome.action.setTitle({ title: error ? `Hearsay: ${error}` : 'Hearsay' });
@@ -123,9 +128,13 @@ listen('background', {
   read: ({ text, ...options }) => read(text, options),
   save: ({ text }) => save(text),
   selection: () => tabSelection(),
-  async prepare({ mode, language }) {
-    await ensurePlayer();
-    await send('player', 'prepare', { mode, language });
+  // The popup has shown the error.
+  async errorSeen() {
+    await chrome.storage.session.remove('error');
+    if ((await chrome.action.getBadgeText({})) === BADGES.error) showBadge({ status: 'idle' });
+  },
+  ensurePlayer: () => ensurePlayer(),
+  async prepared({ mode, language }) {
     const { modelReady, languageReady } = await loadSettings();
     await saveSettings({
       modelReady: { ...modelReady, [mode]: true },

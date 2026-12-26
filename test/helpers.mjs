@@ -23,7 +23,7 @@ function tone(seconds) {
 
 // A fake speech server without CORS headers, plus a page to read from.
 const requests = [];
-const fake = { failing: false, delay: 0, seconds: 0.8 };
+const fake = { failing: false, answer: 'audio', delay: 0, seconds: 0.8 };
 const server = http.createServer(async (req, res) => {
   if (req.url === '/page') {
     res.setHeader('Content-Type', 'text/html');
@@ -39,7 +39,13 @@ const server = http.createServer(async (req, res) => {
     res.statusCode = 400;
     return res.end(JSON.stringify({ error: { message: 'Bad voice' } }));
   }
+  if (fake.answer === 'redirect') return res.writeHead(307, { Location: '/v1/elsewhere' }).end();
+  if (fake.answer === 'page') {
+    res.setHeader('Content-Type', 'text/html');
+    return res.end('<p>Please log in');
+  }
   res.setHeader('Content-Type', 'audio/wav');
+  if (fake.answer === 'noise') return res.end('not audio');
   res.end(tone(fake.seconds));
 });
 

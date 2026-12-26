@@ -69,4 +69,5 @@ kbd { font: 13px ui-monospace, monospace; border: 1px solid var(--line); border-
 .speed input { width: 100%; accent-color: var(--accent); }
 .speed output { text-align: right; font-variant-numeric: tabular-nums; }
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+#source { min-width: 0; overflow-wrap: anywhere; }
 .foot button { min-height: 30px; padding: 3px 10px; }

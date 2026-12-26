@@ -10,14 +10,14 @@
     <h1>Hearsay</h1>
     <p>Select text on any page, right-click, and choose <strong>Read aloud</strong>, or click Hearsay's toolbar button. First, choose where the voice comes from.</p>
   </header>
-  <form id="form">
+  <form id="form" hidden>
     <fieldset>
       <legend>Voice source</legend>
       <div class="sources">
         <label><input type="radio" name="provider" value="browser"><span><strong>In this browser</strong><span class="muted">Kokoro runs on this computer. Your text stays here.</span></span></label>
-        <label><input type="radio" name="provider" value="kokoro"><span><strong>Kokoro server</strong><span class="muted">Your own Kokoro-FastAPI, on this computer or your network.</span></span></label>
-        <label><input type="radio" name="provider" value="openai"><span><strong>OpenAI</strong><span class="muted">Cloud voices. Needs an API key, and OpenAI charges for use.</span></span></label>
-        <label><input type="radio" name="provider" value="custom"><span><strong>Other server</strong><span class="muted">Any service compatible with the OpenAI speech API.</span></span></label>
+        <label><input type="radio" name="provider" value="kokoro"><span><strong>Kokoro server</strong><span class="muted">Your own Kokoro-FastAPI. The text you read aloud is sent to it.</span></span></label>
+        <label><input type="radio" name="provider" value="openai"><span><strong>OpenAI</strong><span class="muted">Cloud voices. The text you read aloud is sent to OpenAI, which charges for use.</span></span></label>
+        <label><input type="radio" name="provider" value="custom"><span><strong>Other server</strong><span class="muted">Any service compatible with the OpenAI speech API. The text you read aloud is sent to it.</span></span></label>
       </div>
     </fieldset>
 
@@ -70,7 +70,7 @@
     <progress id="progress" max="1" hidden></progress>
     <p id="status" role="status"></p>
   </form>
-  <p class="muted"><kbd>Alt+Shift+R</kbd> reads the selection and <kbd>Alt+Shift+P</kbd> pauses. You can change these on your browser's extension shortcuts page.</p>
+  <p class="muted"><kbd>Alt+Shift+R</kbd> reads the selection and <kbd>Alt+Shift+P</kbd> pauses. You can change these in your browser: look for shortcuts on its extensions page.</p>
 </main>
 <script type="module" src="options.js"></script>
 </body>

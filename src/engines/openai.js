@@ -5,11 +5,15 @@ const headers = ({ apiKey }) => (apiKey ? { Authorization: `Bearer ${apiKey}` } 
 async function request(url, options) {
   let response;
   try {
-    response = await fetch(url, { credentials: 'omit', ...options });
+    response = await fetch(url, { credentials: 'omit', redirect: 'manual', ...options });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     if (error.name === 'TimeoutError') throw new Error(`${new URL(url).host} took too long to answer.`);
     throw new Error(`Could not reach ${new URL(url).host}. Is the server running?`);
+  }
+  if (response.type === 'opaqueredirect') {
+    // Following it could send the text somewhere the user didn't choose.
+    throw new Error('The server redirects to another address. Enter that address instead.');
   }
   if (response.ok) return response;
   const body = await response.text().catch(() => '');
@@ -30,6 +34,9 @@ export async function synthesize(text, config, signal) {
     body: JSON.stringify({ model: config.model, voice: config.voice, input: text, response_format: 'mp3' }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
   });
+  if (/^(text\/|application\/json)/.test(response.headers.get('Content-Type'))) {
+    throw new Error('The server did not answer with audio. Check its address.');
+  }
   const blob = await response.blob();
   if (!blob.size) throw new Error('The server returned no audio.');
   return blob;
@@ -41,7 +48,9 @@ export async function listVoices(config) {
     headers: headers(config),
     signal: AbortSignal.timeout(10_000),
   });
-  const json = await response.json();
+  const json = await response.json().catch(() => {
+    throw new Error('The server did not answer with a list of voices. Check its address.');
+  });
   const list = Array.isArray(json) ? json : json.voices ?? json.data ?? [];
   return list.map((v) => (typeof v === 'string' ? v : v.id ?? v.voice_id ?? v.name)).filter(Boolean);
 }

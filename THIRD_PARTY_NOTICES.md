@@ -1,8 +1,10 @@
 # Third-party notices
 
 Hearsay's own source code is under the MIT License. The built extension as a whole is distributed
-under the GNU General Public License, version 3, because it includes eSpeak NG. Its complete source
-is at https://github.com/pavakpaul/hearsay. It contains:
+under the GNU General Public License, version 3, because it includes eSpeak NG. Hearsay's source and
+build script are at https://github.com/pavakpaul/hearsay, and the source of each component is linked
+below. `package-lock.json` has the exact versions. The `licenses` folder of the built extension has
+the full license texts. It contains:
 
 | Component | License | Source |
 | --- | --- | --- |
@@ -15,6 +17,8 @@ is at https://github.com/pavakpaul/hearsay. It contains:
 | lamejs (MP3 encoder) | LGPL-3.0 | https://github.com/shijinyu/lamejs |
 | pinyin-pro | MIT | https://github.com/zh-lx/pinyin-pro |
 | kuromoji.js (sglkc's fork) | Apache-2.0 | https://github.com/sglkc/kuromoji.js |
+| doublearray | MIT | https://github.com/takuyaa/doublearray |
+| Jinja for JavaScript, in Transformers.js | MIT | https://github.com/huggingface/huggingface.js |
 
 The pronunciation rules in `src/g2p` are adapted from [misaki](https://github.com/hexgrad/misaki)
 (Apache-2.0), and through it from [cutlet](https://github.com/polm/cutlet) (MIT, Paul O'Leary McCann)

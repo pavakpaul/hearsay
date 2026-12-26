@@ -3,12 +3,15 @@
 export const MAX_CHUNK = 300; // Kokoro accepts about 510 phonemes per request.
 export const MAX_CHUNK_CJK = 90; // Chinese and Japanese characters stand for more sounds.
 
-const ABBREVIATION = /(?:^|[\s("'“])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|fig|no|vol|inc|ltd|co|dept|gov|gen|sen|rep|[A-Z])\.\s*$/i;
+const ABBREVIATION = /(?:^|[\s("'“])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|inc|ltd|co|dept|gov|gen|sen|rep|[A-Z])\.\s*$/i;
+const NUMBERED = /(?:^|[\s(])(?:fig|no|vol)\.\s*$/i; // when a number follows
 
 function sentences(paragraph) {
   const out = [];
   for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(paragraph)) {
-    if (out.length && ABBREVIATION.test(out.at(-1))) out[out.length - 1] += segment;
+    const end = out.at(-1)?.slice(-12) ?? '';
+    const goesOn = (ABBREVIATION.test(end) && !/^[^\p{Script=Latin}\p{N}]*\p{Script=Han}/u.test(segment)) || (NUMBERED.test(end) && /^\d/.test(segment));
+    if (goesOn) out[out.length - 1] += segment;
     else out.push(segment);
   }
   return out.map((s) => s.trim()).filter(Boolean);

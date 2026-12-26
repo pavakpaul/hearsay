@@ -54,12 +54,19 @@ export const saveSettings = (patch) => chrome.storage.local.set(patch);
 
 export const voiceFor = ({ voices }, language) => voices[language] ?? LANGUAGES[language].voices[0];
 
+// Whether an address without http:// is likely on this computer or network,
+// where servers rarely have https. Elsewhere, http would expose the text.
+function isLocal(address) {
+  const host = address.replace(/[/?#].*$/, '').replace(/:\d*$/, '');
+  return !host.includes('.') || /^[\d.]+$|\.(local|lan|home|internal|arpa|localhost)$/i.test(host);
+}
+
 // Accepts what people paste (a web UI link, the full endpoint) and returns the
 // API base, e.g. http://host:8880/web/ -> http://host:8880/v1
 export function normalizeBaseUrl(input) {
   let text = input.trim();
   if (!text) throw new Error('Enter the server address.');
-  if (!/^[a-z][a-z\d+.-]*:\/\//i.test(text)) text = `http://${text}`;
+  if (!/^[a-z][a-z\d+.-]*:\/\//i.test(text)) text = `${isLocal(text) ? 'http' : 'https'}://${text}`;
   let url;
   try {
     url = new URL(text);

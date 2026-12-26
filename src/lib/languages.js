@@ -55,6 +55,13 @@ const LATIN_WORDS = /\p{Script=Latin}[\p{Script=Latin}\p{M}'’-]*/gu;
 // Chinese text may quote a little Japanese, so one kana isn't enough.
 const isJapanese = (text) => count(text, KANA) > count(text, HAN) / 5;
 
+// Characters and words that Japanese doesn't use.
+const CHINESE_ONLY = /[们們这這吗嗎呢吧么麼沒你您她很啊气东车长门问见语说话谁给让对时间个动发现开关头买卖读钱银铁难饭馆爱听华业过还进远边]|的[是人时時]/u;
+
+// Whether Kokoro speaks any of the text, or it has nothing but symbols.
+export const isReadable = (text) =>
+  /[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Devanagari}]/u.test(text) || !/\p{L}/u.test(text);
+
 // Decides how to read a text that may mix languages. The writing system settles
 // most of it; `detected` ({ locale, reliable, percentage }) is the browser's
 // guess for the Latin-script part, which is often wrong for short texts.
@@ -81,5 +88,6 @@ export function languageOf(text, { latin, han }) {
   if (hindi > words && hindi > characters) return 'h';
   // A Chinese or Japanese word is about two characters, so ties go to those.
   if (characters < words) return latin;
-  return count(text, KANA) && isJapanese(text) ? 'j' : han;
+  if (count(text, KANA)) return isJapanese(text) ? 'j' : han;
+  return CHINESE_ONLY.test(text) ? 'z' : han;
 }
