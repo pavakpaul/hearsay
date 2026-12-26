@@ -95,6 +95,27 @@ try {
     assert.equal(requests.length, 3);
     });
 
+    await step('the popup shows the selection when it opens, and reads it', async () => {
+      const open = async () => {
+        await page.bringToFront(); // the popup is a tab here, and it reads the active one
+        await popup.reload();
+      };
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await open();
+      await until(async () => /Select some text/.test(await popup.textContent('#now')), 'the hint');
+      assert.ok(await popup.isDisabled('#read'));
+      await page.evaluate(() => getSelection().selectAllChildren(document.body));
+      await open();
+      await until(() => popup.isVisible('#text'), 'the selection');
+      assert.deepEqual(await popup.locator('#text p').allTextContents(),
+        ['Heading', 'First sentence. Second sentence.', 'Another paragraph.']);
+      await shot(popup, 'popup-selection');
+      await press('read');
+      await until(async () => (await state()).status === 'playing', 'playback');
+      await press('stop');
+      await until(async () => (await state()).status === 'idle', 'stop');
+    });
+
     await step('stop ends playback, and server errors are shown', async () => {
       await clickMenu();
       await until(async () => (await state()).status === 'playing', 'playback');

@@ -17,9 +17,6 @@ fake.seconds = 4; // without a sound card, Firefox ends clips about 2 s early
 
 const dir = await mkdtemp(join(tmpdir(), 'hearsay-'));
 await cp('dist-firefox', join(dir, 'ext'), { recursive: true });
-const manifest = JSON.parse(await readFile(join(dir, 'ext/manifest.json')));
-manifest.host_permissions = ['http://*/*']; // for reading the page without a real click
-await writeFile(join(dir, 'ext/manifest.json'), JSON.stringify(manifest));
 execFileSync('zip', ['-qr', '../ext.xpi', '.'], { cwd: join(dir, 'ext') });
 
 const options = new firefox.Options()
@@ -80,19 +77,36 @@ try {
     tabs.popup = await until(
       async () => (await driver.getAllWindowHandles()).find((h) => h !== tabs.options), 'popup');
 
-    await step('the selection is read, with controls and highlighting', async () => {
-      await driver.switchTo().newWindow('tab');
-      await driver.get(`${base}/page`);
-      await driver.executeScript('getSelection().selectAllChildren(document.body)');
+    await step('the toolbar button shows and reads the selection', async () => {
       requests.length = 0;
-      const page = await driver.getWindowHandle();
-      // Selenium activates the tabs it uses, so ask once the page is active again.
-      await on(tabs.options, 'setTimeout(() => chrome.runtime.sendMessage({ target: "background", type: "readTab" }), 1000)');
-      await driver.switchTo().window(page);
-      await until(() => requests.length, 'a request');
+      // The popup closes when another tab is used, so the setup page watches it from behind.
+      await on(tabs.options, `window.seen = [];
+        const timer = setInterval(() => {
+          const popup = chrome.extension.getViews({ type: 'popup' })[0]?.document;
+          const read = popup?.getElementById('read');
+          if (!read || read.disabled) return;
+          clearInterval(timer);
+          seen.push(...[...popup.querySelectorAll('#text p')].map((p) => p.textContent));
+          read.click();
+        }, 200);`);
+      await driver.switchTo().newWindow('tab');
+      // Setup gave access to 127.0.0.1. Here, only the click on the button gives access.
+      await driver.get(`${base.replace('127.0.0.1', 'localhost')}/page`);
+      await driver.executeScript('getSelection().selectAllChildren(document.body)');
+      await driver.setContext('chrome');
+      await driver.executeScript('document.querySelector(".webextension-browser-action[id^=hearsay]").click()');
+      await driver.setContext('content');
+      await until(() => 'Heading' in requested('input'), 'a request');
+      assert.deepEqual(await on(tabs.options, 'return seen'),
+        ['Heading', 'First sentence. Second sentence.', 'Another paragraph.']);
+      await message('player', 'stop');
+    });
+
+    await step('the selection is read, with controls and highlighting', async () => {
+      requests.length = 0;
+      await message('background', 'read', { text: 'Heading\nFirst sentence. Second sentence.' });
       await until(async () => /Heading/.test(await text(tabs.popup, '#text .current')), 'the highlight');
       await until(async () => (await state()).status === 'idle', 'the end');
-      assert.ok('Heading' in requested('input'));
     });
 
     await step('mixed text switches voice, and the popup follows', async () => {

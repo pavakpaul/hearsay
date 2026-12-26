@@ -13,7 +13,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // The page's own selection keeps paragraph breaks, which selectionText loses.
-  const text = tab?.id >= 0 ? await selectedText({ tabId: tab.id, frameIds: [info.frameId ?? 0] }) : '';
+  const text = tab?.id >= 0 ? await selectedText({ tabId: tab.id, frameIds: [info.frameId ?? 0] }).catch(() => '') : '';
   report(read(text || info.selectionText || ''));
 });
 
@@ -34,19 +34,19 @@ function getSelectedText() {
   return String(window.getSelection() ?? '');
 }
 
+// Fails on pages that extensions can't touch, such as the browser's own.
 async function selectedText(target) {
-  try {
-    const results = await chrome.scripting.executeScript({ target, func: getSelectedText });
-    return results.map((r) => r.result).find((text) => text?.trim()) ?? '';
-  } catch {
-    return ''; // a page extensions can't touch, such as the PDF viewer
-  }
+  // Without injectImmediately, this waits until the page has loaded completely.
+  const results = await chrome.scripting.executeScript({ target, func: getSelectedText, injectImmediately: true });
+  return results.map((r) => r.result).find((text) => text?.trim()) ?? '';
 }
 
 async function tabSelection(tab) {
   tab ??= (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
-  const text = tab ? await selectedText({ tabId: tab.id, allFrames: true }) : '';
-  if (!text) throw new Error('Select some text first. On some pages only the right-click menu works.');
+  const text = await selectedText({ tabId: tab?.id, allFrames: true }).catch(() => {
+    throw new Error("The browser doesn't let extensions see the selection on this page. Try right-clicking it and choosing Read aloud.");
+  });
+  if (!text) throw new Error('Select some text on the page first.');
   return text;
 }
 
@@ -121,8 +121,8 @@ listen('ui', { state: ({ state }) => showBadge(state) });
 
 listen('background', {
   read: ({ text, ...options }) => read(text, options),
-  readTab: async () => read(await tabSelection()),
-  saveTab: async () => save(await tabSelection()),
+  save: ({ text }) => save(text),
+  selection: () => tabSelection(),
   async prepare({ mode, language }) {
     await ensurePlayer();
     await send('player', 'prepare', { mode, language });

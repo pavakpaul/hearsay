@@ -1,6 +1,6 @@
 # Hearsay
 
-A browser extension that reads selected text aloud with natural voices. Select text, right-click, and choose **Read aloud**.
+A browser extension that reads selected text aloud with natural voices. Select text, right-click, and choose **Read aloud**, or click the toolbar button.
 
 You choose where the voice comes from:
 
@@ -11,7 +11,7 @@ You choose where the voice comes from:
 
 Kokoro speaks English, Chinese, French, Hindi, Italian, Japanese, Portuguese and Spanish. Hearsay can switch language to match the text, with a voice of your choice for each.
 
-The toolbar button has pause, skip, stop and speed controls, and can download the speech as an MP3 file. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
+The toolbar button shows the selected text and has pause, skip, stop and speed controls, and can download the speech as an MP3 file. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
 
 If your DAC or wireless speakers cut off the first word, set a **Wake-up delay** in the settings.
 
