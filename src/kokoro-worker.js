@@ -1,7 +1,7 @@
 import { AutoTokenizer, RawAudio, StyleTextToSpeech2Model, env } from '@huggingface/transformers';
 import { KokoroTTS, phonemize } from 'kokoro-js'; // build.mjs adds phonemize
 import { loadEspeak } from './g2p/espeak.js';
-import { toPhonemes } from './g2p/index.js';
+import { toPhonemes, withCharacters } from './g2p/index.js';
 import { loadJapanese } from './g2p/japanese.js';
 import { LANGUAGES } from './lib/languages.js';
 import { KOKORO_MODES } from './lib/settings.js';
@@ -101,13 +101,16 @@ function loadLanguage(language) {
   return languageLoads[kind];
 }
 
+const englishToPhonemes = (text, language) =>
+  withCharacters(text.replace(/\bNo\. ?(?=\d)/g, 'number '), (part) => phonemize(part, language));
+
 async function speak(tts, text, voice) {
   const language = voice[0];
   await loadLanguage(language);
   const english = LANGUAGES[language].locale === 'en';
   const parts = [];
   // Written-out numbers can make a section several times too long for the model.
-  for (const phonemes of splitPhonemes(await (english ? phonemize : toPhonemes)(text, language))) {
+  for (const phonemes of splitPhonemes(await (english ? englishToPhonemes : toPhonemes)(text, language))) {
     const { input_ids } = tts.tokenizer(phonemes, { truncation: true });
     parts.push((await tts.generate_from_ids(input_ids, { voice })).audio);
   }

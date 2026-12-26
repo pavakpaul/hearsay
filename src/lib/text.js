@@ -4,7 +4,7 @@ export const MAX_CHUNK = 300; // Kokoro accepts about 510 phonemes per request.
 export const MAX_CHUNK_CJK = 90; // Chinese and Japanese characters stand for more sounds.
 
 const ABBREVIATION = /(?:^|[\s("'“])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|inc|ltd|co|dept|gov|gen|sen|rep|[A-Z])\.\s*$/i;
-const NUMBERED = /(?:^|[\s(])(?:fig|no|vol)\.\s*$/i; // when a number follows
+const NUMBERED = /(?:^|[\s(])(?:fig|no|vol|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.\s*$/i; // when a number follows
 
 function sentences(paragraph) {
   const out = [];
@@ -27,7 +27,7 @@ function splitLong(sentence, max) {
     const clause = Math.max(...[...',;:—，；：、'].map((mark) => head.lastIndexOf(mark))) + 1;
     const space = head.lastIndexOf(' ');
     let cut = clause > max / 3 ? clause : space > 0 ? space : max;
-    if (/[\uD800-\uDBFF]/.test(rest[cut - 1])) cut -= 1; // keep surrogate pairs whole
+    if (cut > 1 && /[\uD800-\uDBFF]/.test(rest[cut - 1])) cut -= 1; // keep surrogate pairs whole
     out.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }

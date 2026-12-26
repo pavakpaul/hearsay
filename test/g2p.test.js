@@ -5,7 +5,7 @@ import { before, test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { numbersToChinese, syllableToPhonemes } from '../src/g2p/chinese.js';
 import { loadEspeak } from '../src/g2p/espeak.js';
-import { toPhonemes } from '../src/g2p/index.js';
+import { toPhonemes, withCharacters } from '../src/g2p/index.js';
 import { loadJapanese } from '../src/g2p/japanese.js';
 import { chunkText } from '../src/lib/text.js';
 import { isReadable, languageOf, LANGUAGES, latinPart, planLanguages } from '../src/lib/languages.js';
@@ -107,9 +107,25 @@ test('only text in a writing system that Kokoro knows is readable', () => {
 test('fullwidth digits and days of the month', async () => {
   assert.equal(await toPhonemes('Hay ２０ casas', 'e'), await toPhonemes('Hay 20 casas', 'e'));
   assert.equal(await toPhonemes('4月1日', 'j'), 'ɕiɡaʦɨ ʦɨitaʨi');
-  for (const [minutes, kana] of [['1分', 'いっぷん'], ['13分', 'じゅうさんぷん'], ['20分', 'にじゅっぷん'], ['5分', 'ごふん']]) {
+  for (const [minutes, kana] of [['1分', 'いっぷん'], ['13分', 'じゅうさんぷん'], ['20分', 'にじゅっぷん'], ['5分', 'ごふん'], ['2分', 'にふん'], ['9分', 'きゅうふん']]) {
     const sounds = async (text) => (await toPhonemes(text, 'j')).replaceAll(' ', '');
     assert.equal(await sounds(minutes), await sounds(kana), minutes);
   }
   assert.equal(await toPhonemes('2日', 'j'), await toPhonemes('ふつか', 'j'));
+});
+
+test('traditional Chinese is read like simplified', async () => {
+  const pairs = { 銀行: '银行', 市長: '市长', 還是: '还是', 為了: '为了', 重慶: '重庆', 音樂: '音乐', 看著: '看着', 著名: '著名', 乾淨: '干净', 什麼: '什么', 瞭解: '了解', 看著書: '看着书' };
+  assert.match(await toPhonemes('你在幹嘛', 'z'), /ka↘n/);
+  assert.match(await toPhonemes('理髮店', 'z'), /fa↘/);
+  for (const [from, to] of Object.entries(pairs)) assert.equal(await toPhonemes(from, 'z'), await toPhonemes(to, 'z'), from);
+});
+
+test('Chinese and Japanese words in other languages are read, not named', async () => {
+  const convert = async (text) => `<${text}>`;
+  assert.equal(await withCharacters('Plain text.', convert), '<Plain text.>');
+  assert.equal(await withCharacters('Say 你好 now.', convert), `<Say> ${await toPhonemes('你好', 'z')} <now.>`);
+  assert.equal(await withCharacters('Say ラーメン.', convert), '<Say> ɾaːmeɴ <.>');
+  assert.equal(await withCharacters("北京's air", convert), `${await toPhonemes('北京', 'z')}z <air>`);
+  assert.match(await toPhonemes('Dice 你好.', 'e'), /ni↓xau↓\.$/);
 });

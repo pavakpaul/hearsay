@@ -73,7 +73,7 @@ const DAYS = {
 };
 
 // ふん becomes ぷん after some numbers, which change along with it.
-const MINUTES = { 0: 'じゅっぷん', 1: 'いっぷん', 3: 'さんぷん', 4: 'よんぷん', 6: 'ろっぷん', 8: 'はっぷん' };
+const MINUTES = { 0: 'じゅっぷん', 1: 'いっぷん', 2: 'にふん', 3: 'さんぷん', 4: 'よんぷん', 6: 'ろっぷん', 8: 'はっぷん', 9: 'きゅうふん' };
 
 function readMinutes(text, digits) {
   const ending = MINUTES[digits.at(-1)];
@@ -90,9 +90,9 @@ function readNumber(kanji, next) {
   return kana;
 }
 
-const toHiragana = (text) => text.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+export const toHiragana = (text) => text.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
-function kanaToPhonemes(kana) {
+export function kanaToPhonemes(kana) {
   let out = '';
   for (let i = 0; i < kana.length; i++) {
     const char = kana[i];

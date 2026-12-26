@@ -20,6 +20,11 @@ test('words that look like abbreviations can end a sentence', () => {
   assert.deepEqual(chunkText('我们选 B. Then we left.'), ['我们选 B.', 'Then we left.']);
 });
 
+test('dates stay whole, and broken characters do no harm', () => {
+  assert.deepEqual(chunkText('It opened on Jan. 5. We went.'), ['It opened on Jan. 5.', 'We went.']);
+  assert.ok(chunkText(`\uD800 ${'a'.repeat(400)}`).length > 1);
+});
+
 test('paragraphs stay separate, and unspeakable ones are dropped', () => {
   assert.deepEqual(chunkText('A heading\n\n * * * \nSome  body\ttext.'), ['A heading', 'Some body text.']);
   assert.deepEqual(chunkText(' \n--- '), []);

@@ -2,6 +2,7 @@
 // https://github.com/hexgrad/misaki, which adapted
 // https://github.com/stefantaubert/pinyin-to-ipa (MIT).
 import { pinyin } from 'pinyin-pro';
+import { toSimplified } from './traditional.js';
 
 const DIGITS = '零一二三四五六七八九';
 const PUNCTUATION = {
@@ -88,7 +89,8 @@ export function syllableToPhonemes(syllable) {
 const OPTIONS = { toneType: 'num', type: 'array', toneSandhi: false, v: true };
 const words = new Intl.Segmenter('zh', { granularity: 'word' });
 
-function hanToPhonemes(text) {
+function hanToPhonemes(original) {
+  const text = toSimplified(original); // the readings of words are only known for these
   const inContext = pinyin(text, OPTIONS);
   [...text].forEach((char, i) => /[们們]/.test(char) && (inContext[i] = 'men0'));
   let position = 0;

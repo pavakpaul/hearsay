@@ -72,7 +72,7 @@ To also test a real server, run `HEARSAY_SERVER=http://host:port node test/e2e.m
 | `src/engines/` | One module per kind of voice source |
 | `src/lib/platform.js` | Browser-specific code |
 
-To publish a release, set the version in `package.json` and `static/manifest.json`, then push a matching tag, such as `v0.4.2`.
+To publish a release, set the version in `package.json` and `static/manifest.json`, then push a matching tag, such as `v0.5.0`.
 
 ## License
 
