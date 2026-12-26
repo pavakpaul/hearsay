@@ -28,7 +28,9 @@ npm run build
 
 **Firefox** 140 or later: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `dist-firefox/manifest.json`. It stays until Firefox restarts.
 
-In Firefox, in-browser Kokoro takes longer to start and uses more memory (up to about 2.5 GB, or 1 GB with the compact model). Firefox gives extensions one processor thread at a time, so Hearsay runs several copies of the model to keep up.
+**Graphics card in Firefox:** some versions, such as Firefox on Linux, have WebGPU turned off. To use the graphics card, open `about:config` and set `dom.webgpu.enabled` to `true`. Then reload Hearsay's settings and choose **Full, on the graphics card**.
+
+On the processor, in-browser Kokoro takes longer to start in Firefox and uses more memory (up to about 2.5 GB, or 1 GB with the compact model). Firefox gives extensions one processor thread at a time, so Hearsay runs several copies of the model to keep up.
 
 ## Develop
 

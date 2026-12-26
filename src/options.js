@@ -202,6 +202,8 @@ $('mode').options[0].disabled = !gpu;
 $('mode').value = settings.browser.mode || (gpu ? 'gpu' : 'cpu');
 $('gpu-note').textContent = gpu
   ? 'The graphics card is usually fastest. If it sounds wrong or fails, use the processor.'
-  : 'No supported graphics card was found. The full model is faster than the compact one.';
+  : __FIREFOX__ && !navigator.gpu
+    ? 'Firefox has graphics card access (WebGPU) turned off. To turn it on, open about:config, set dom.webgpu.enabled to true, and reload this page.'
+    : 'No supported graphics card was found. The full model is faster than the compact one.';
 settings.browser.mode = $('mode').value;
 showProvider();
