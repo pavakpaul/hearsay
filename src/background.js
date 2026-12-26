@@ -89,6 +89,7 @@ async function prepareRequest(text, language) {
 
 // `fresh` generates the audio again even if the player still has it.
 async function read(text, { language, fresh } = {}) {
+  await chrome.storage.session.remove('error');
   const request = await prepareRequest(text, language);
   if (!request) return;
   await ensurePlayer();
@@ -104,22 +105,33 @@ async function save(text) {
 
 const openSetup = () => chrome.runtime.openOptionsPage();
 
+// For the menu and shortcuts, which have nowhere to show an error.
 function report(promise) {
-  promise.catch((error) => {
-    send('ui', 'state', { state: { status: 'error', error: error.message } }).catch(() => {});
+  promise.catch(async ({ message }) => {
+    await chrome.storage.session.set({ error: message });
+    await showBadge();
+    send('ui', 'problem', { error: message }).catch(() => {});
     chrome.action.openPopup?.().catch(() => {}); // not possible everywhere; there is a badge too
   });
 }
 
 const BADGES = { loading: '…', playing: '▶', paused: '❚❚', error: '!' };
 
-// Errors stay available for the popup, which is usually closed when they happen.
-function showBadge({ status, error }) {
-  if (error) chrome.storage.session.set({ error });
-  else chrome.storage.session.remove('error');
-  chrome.action.setBadgeText({ text: BADGES[status] ?? '' });
-  chrome.action.setBadgeBackgroundColor({ color: status === 'error' ? '#b3261e' : '#1f6f5c' });
+// An error stays until the popup has shown it or something else is read, even
+// if playback goes on.
+async function showBadge(state) {
+  if (state?.error) await chrome.storage.session.set({ error: state.error });
+  const { error } = await chrome.storage.session.get('error');
+  const status = error ? 'error' : (state ?? (await send('player', 'state')))?.status;
+  const text = status === 'error' && !error ? '' : BADGES[status]; // the player's error may have been seen
+  chrome.action.setBadgeText({ text: text ?? '' });
+  chrome.action.setBadgeBackgroundColor({ color: error ? '#b3261e' : '#1f6f5c' });
   chrome.action.setTitle({ title: error ? `Hearsay: ${error}` : 'Hearsay' });
+}
+
+async function clearError() {
+  await chrome.storage.session.remove('error');
+  await showBadge();
 }
 
 listen('ui', { state: ({ state }) => showBadge(state) });
@@ -129,10 +141,7 @@ listen('background', {
   save: ({ text }) => save(text),
   selection: () => tabSelection(),
   // The popup has shown the error.
-  async errorSeen() {
-    await chrome.storage.session.remove('error');
-    if ((await chrome.action.getBadgeText({})) === BADGES.error) showBadge({ status: 'idle' });
-  },
+  errorSeen: () => clearError(),
   ensurePlayer: () => ensurePlayer(),
   async prepared({ mode, language }) {
     const { modelReady, languageReady } = await loadSettings();

@@ -31,6 +31,9 @@ function setState(next) {
   if (['idle', 'error'].includes(state.status) && !preparing && !saving) idleTimer = setTimeout(releasePlayer, IDLE_MS);
 }
 
+// An error is only reported once.
+const withoutError = (state) => (state.status === 'error' ? { status: 'idle' } : state);
+
 function describe(status) {
   return { status, readingId: session.id, index: session.index, total: session.chunks.length };
 }
@@ -79,7 +82,7 @@ async function save(from) {
   const { signal } = job.abort;
   saving = job;
   saveNote = undefined;
-  setState(state);
+  setState(withoutError(state));
   try {
     const mp3 = createMp3();
     for (let i = 0; i < job.total; i++) {
@@ -240,7 +243,7 @@ listen('player', {
       return true;
     } finally {
       preparing--;
-      if (!session) setState(state);
+      if (!session) setState(withoutError(state));
     }
   },
 });

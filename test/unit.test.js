@@ -17,6 +17,7 @@ test('abbreviations do not end a sentence', () => {
 test('words that look like abbreviations can end a sentence', () => {
   assert.deepEqual(chunkText('I said no. Then we left. See no. 5 there.'), ['I said no.', 'Then we left. See no. 5 there.']);
   assert.deepEqual(chunkText('Choose plan B. 今天天气很好。'), ['Choose plan B.', '今天天气很好。']);
+  assert.deepEqual(chunkText('我们选 B. Then we left.'), ['我们选 B.', 'Then we left.']);
 });
 
 test('paragraphs stay separate, and unspeakable ones are dropped', () => {
@@ -37,6 +38,8 @@ test('base URLs are normalized from whatever was pasted', () => {
     'http://host:8880/web/': 'http://host:8880/v1',
     'host:8880': 'http://host:8880/v1',
     'api.example.com/openai/v1': 'https://api.example.com/openai/v1',
+    '[2606:4700::1111]:8880': 'https://[2606:4700::1111]:8880/v1',
+    '[::1]:8880': 'http://[::1]:8880/v1',
     'nas.local:8880': 'http://nas.local:8880/v1',
     '192.168.0.2:8880/web': 'http://192.168.0.2:8880/v1',
     'https://api.example.com/v1/audio/speech': 'https://api.example.com/v1',

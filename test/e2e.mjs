@@ -308,10 +308,17 @@ try {
       await options.fill('#apiKey', 'secret');
       await options.click('#save');
       await status(/select text on any page/);
+      await options.fill('#baseUrl', `${base}/v1`);
+      await options.locator('#baseUrl').blur();
+      assert.equal(await options.inputValue('#apiKey'), 'secret', 'the same server');
       await options.fill('#baseUrl', 'api.example.com');
       await options.locator('#baseUrl').blur();
       assert.equal(await options.inputValue('#apiKey'), '');
       assert.match(await options.textContent('#status'), /key was cleared/);
+      await options.fill('#apiKey', 'new');
+      await options.fill('#baseUrl', 'api2.example.com');
+      await options.locator('#baseUrl').blur();
+      assert.equal(await options.inputValue('#apiKey'), 'new', 'typed just now, for the new server');
       await options.reload();
       await until(() => options.isVisible('#form'), 'the settings');
       assert.equal(await options.inputValue('#apiKey'), 'secret', 'what was saved is still there');
@@ -342,6 +349,42 @@ try {
       await until(async () => (await badge()) === '', 'the badge to go');
       await popup.reload();
       await until(async () => !/no text to read/.test(await popup.textContent('#now')), 'the error to go');
+    });
+
+    await step('an error during playback leaves the controls and a download alone', async () => {
+      await page.bringToFront();
+      await page.evaluate(() => getSelection().selectAllChildren(document.querySelector('h1')));
+      await popup.reload();
+      fake.seconds = 3;
+      await readText('Long enough. To see both.');
+      await until(async () => (await state()).status === 'playing', 'playback');
+      await until(() => popup.isVisible('#controls'), 'the controls');
+      await readText('---');
+      // The player refuses this one itself, so playback ends; the menu's own errors don't end it.
+      await shows(/no text to read/);
+      await readText('Long enough. To see both.');
+      await until(() => popup.isVisible('#controls'), 'the controls again');
+      assert.ok(!(await popup.isVisible('#now')), 'the old error is gone');
+      await options.evaluate(() => chrome.storage.local.set({ provider: 'kokoro', kokoro: { baseUrl: 'http://127.0.0.1/v1' } }));
+      await readText('안녕하세요');
+      await shows(/can't read the language/);
+      assert.ok(await popup.isVisible('#controls'));
+      assert.equal((await state()).status, 'playing');
+      await press('stop');
+      await until(async () => (await popup.textContent('#text')) === 'Heading', 'the selection, which the buttons are for');
+      fake.seconds = 0.8;
+      await options.evaluate(() => chrome.storage.local.set({ provider: 'custom' }));
+    });
+
+    await step('an old error does not return with a download', async () => {
+      fake.failing = true;
+      await readText('Fails at first.');
+      await shows(/Bad voice/);
+      fake.failing = false;
+      await press('save');
+      await until(async () => /Saved to your downloads/.test(await popup.textContent('#source')), 'the note');
+      assert.ok(!(await popup.isVisible('#now')));
+      assert.equal(await badge(), '');
     });
 
     await step('closing the settings during a download does not leave the old server in use', async () => {

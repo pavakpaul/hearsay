@@ -49,7 +49,7 @@ try {
     await driver.findElement({ css: selector }).click(); // a real click, as permission requests need
   };
   const text = (tab, selector) => on(tab, 'return document.querySelector(arguments[0])?.textContent ?? ""', selector);
-  const status = (pattern, ms) =>
+  const status = (pattern, ms = 20_000) =>
     until(async () => pattern.test(await text(tabs.options, '#status')), `status ${pattern}`, ms).catch(async (e) => {
       throw new Error(`${e.message}; it was "${await text(tabs.options, '#status')}"`);
     });

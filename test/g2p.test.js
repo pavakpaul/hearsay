@@ -66,12 +66,14 @@ const read = (text, ...rest) => languageOf(text, plan(text, ...rest));
 test('the writing system decides the language, even for short or mixed text', () => {
   const texts = {
     你好: 'z', 重庆的音乐: 'z', 臺灣的天氣很熱: 'z', '我用iPhone打开Google Chrome，然后安装了Hearsay extension。': 'z',
-    '日本語です': 'j', 'これはペンです': 'j', 'नमस्ते': 'h', 'Read aloud': 'a',
+    '東京五輪の開会式': 'j', '鮮の味很好，我们都喜欢。': 'z', '日本語です': 'j', 'これはペンです': 'j', 'नमस्ते': 'h', 'Read aloud': 'a',
     'The word 你好 (nǐ hǎo) means hello in Chinese.': 'a', '2024': undefined,
   };
   for (const [text, expected] of Object.entries(texts)) assert.equal(read(text), expected, text);
   assert.equal(read('Read aloud', 'z'), 'a', 'English after choosing Chinese');
   assert.equal(read('Read aloud', 'z', undefined, { b: 'bf_emma' }), 'b', 'the English voice that was saved');
+  assert.equal(read('東京都庁', 'j'), 'j', 'characters alone, after choosing Japanese');
+  assert.equal(read('我们去公园', 'j'), 'z');
   assert.equal(latinPart('你好 hello, 世界 world'), 'hello world');
 });
 
@@ -105,5 +107,9 @@ test('only text in a writing system that Kokoro knows is readable', () => {
 test('fullwidth digits and days of the month', async () => {
   assert.equal(await toPhonemes('Hay ２０ casas', 'e'), await toPhonemes('Hay 20 casas', 'e'));
   assert.equal(await toPhonemes('4月1日', 'j'), 'ɕiɡaʦɨ ʦɨitaʨi');
+  for (const [minutes, kana] of [['1分', 'いっぷん'], ['13分', 'じゅうさんぷん'], ['20分', 'にじゅっぷん'], ['5分', 'ごふん']]) {
+    const sounds = async (text) => (await toPhonemes(text, 'j')).replaceAll(' ', '');
+    assert.equal(await sounds(minutes), await sounds(kana), minutes);
+  }
   assert.equal(await toPhonemes('2日', 'j'), await toPhonemes('ふつか', 'j'));
 });

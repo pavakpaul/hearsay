@@ -72,6 +72,16 @@ const DAYS = {
   14: '十よっか', 20: 'はつか', 24: '二十よっか',
 };
 
+// ふん becomes ぷん after some numbers, which change along with it.
+const MINUTES = { 0: 'じゅっぷん', 1: 'いっぷん', 3: 'さんぷん', 4: 'よんぷん', 6: 'ろっぷん', 8: 'はっぷん' };
+
+function readMinutes(text, digits) {
+  const ending = MINUTES[digits.at(-1)];
+  if (!ending || Number(digits) === 0) return text;
+  const tens = digits.length > 1 ? Number(digits[0]) : 0;
+  return (tens > 1 ? DIGITS[tens] : '') + (tens && !digits.endsWith('0') ? '十' : '') + ending;
+}
+
 function readNumber(kanji, next) {
   const kana = kanji.replace(/[三六八]百|[一三八]千|一兆|./gu, (part) => NUMERALS[part]);
   // Months and hours use other readings: しがつ, くじ.
@@ -113,6 +123,7 @@ export function japaneseToPhonemes(text) {
     .replace(/(?<=\d)\s*[〜~](?=\s*\d)/g, 'から')
     .replace(/(?<=月\s*)1日(?!間)/g, 'ついたち')
     .replace(/(?<![\d.])(?:[2-9]|10|14|20|24)日/g, (day) => DAYS[parseInt(day, 10)])
+    .replace(/(?<![\d.])([1-5]?\d)分(?!の)/g, readMinutes)
     .replace(/(\d+)\.(\d+)/g, (_, a, b) => `${toKanjiNumber(a)}点${[...b].map((d) => DIGITS[d]).join('')}`)
     .replace(/\d+/g, toKanjiNumber)
     .replace(/%/g, 'パーセント');

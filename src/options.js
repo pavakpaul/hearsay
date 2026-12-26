@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const provider = () => $('form').elements.provider.value;
 const settings = await loadSettings();
 let busy = false;
+let newKey = false; // whether the API key was typed since the last save
 let testing = false; // whether the player's state is about our test
 let serverVoices = []; // listed by the Kokoro server
 
@@ -88,6 +89,7 @@ function render() {
 }
 
 function showProvider() {
+  newKey = false;
   const id = provider();
   if (id !== 'browser') for (const field of FIELDS) $(field).value = settings[id][field];
   showVoices();
@@ -144,6 +146,7 @@ async function run(task) {
 }
 
 $('form').oninput = (event) => {
+  if (event.target.id === 'apiKey') newKey = true;
   if (event.target.name === 'provider') return showProvider();
   keepEdits();
   render();
@@ -172,6 +175,7 @@ $('form').onsubmit = (event) => {
     }
     await saveSettings({ provider: id, [id]: settings[id], wakeDelay: Number($('wakeDelay').value) });
     await keepAccess(id === 'browser' ? [] : [originPattern(settings[id].baseUrl)]);
+    newKey = false;
     testing = true;
     status('Saved. Generating a test…');
     const language = hasLanguages(id) ? settings[id].language : 'a';
@@ -220,7 +224,7 @@ $('baseUrl').onchange = () => {
   host = hostOf($('baseUrl').value);
   if (!previous || host === previous) return;
   serverVoices = [];
-  if ($('apiKey').value) {
+  if ($('apiKey').value && !newKey) {
     $('apiKey').value = '';
     status('The API key was cleared, because it belongs to the previous server.');
   }

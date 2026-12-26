@@ -57,7 +57,8 @@ export const voiceFor = ({ voices }, language) => voices[language] ?? LANGUAGES[
 // Whether an address without http:// is likely on this computer or network,
 // where servers rarely have https. Elsewhere, http would expose the text.
 function isLocal(address) {
-  const host = address.replace(/[/?#].*$/, '').replace(/:\d*$/, '');
+  const host = address.replace(/[/?#].*$/, '').replace(/^.*@/, '').replace(/:\d*$/, '');
+  if (host.startsWith('[')) return /^\[(::1\]|f[cd]|fe80:)/i.test(host);
   return !host.includes('.') || /^[\d.]+$|\.(local|lan|home|internal|arpa|localhost)$/i.test(host);
 }
 

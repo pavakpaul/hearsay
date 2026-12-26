@@ -3,7 +3,8 @@ import { loadSettings, PROVIDERS, saveSettings } from './lib/settings.js';
 
 const $ = (id) => document.getElementById(id);
 
-let latest;
+let latest = { status: 'idle' };
+let problem = ''; // an error to show, whatever the player is doing
 let source = '';
 let shownReading;
 let selection = ''; // what was selected when the popup opened
@@ -13,6 +14,7 @@ let parts = []; // one element per section of the text
 // Shows the whole text once, in a box of fixed height so that nothing moves.
 async function showText(id) {
   if (id === shownReading) return;
+  if (shownReading !== undefined) problem = ''; // something else is being read
   shownReading = id;
   const reading = await send('player', 'text');
   if (reading?.id !== id) return;
@@ -41,6 +43,7 @@ function highlight(index) {
 }
 
 function showSelection() {
+  shownReading = 'selection';
   $('text').replaceChildren(...selection.split(/\n+/).filter((line) => line.trim()).map((line) => {
     const paragraph = document.createElement('p');
     paragraph.textContent = line;
@@ -49,19 +52,23 @@ function showSelection() {
   $('text').hidden = false;
 }
 
-async function render(state = { status: 'idle' }) {
-  if (state.status === 'error') send('background', 'errorSeen').catch(() => {});
+function showProblem(error) {
+  problem = error;
+  send('background', 'errorSeen').catch(() => {});
+}
+
+async function render(state) {
   latest = state;
   const active = ['loading', 'playing', 'paused'].includes(state.status);
   if (active) await showText(state.readingId);
   if (latest !== state) return; // a newer state arrived meanwhile
-  if (!active && !shownReading && selection) showSelection();
   highlight(active ? state.index : -1);
+  if (!active && selection && shownReading !== 'selection') showSelection(); // what the buttons are for
   $('read').hidden = active;
   $('read').disabled = !selection;
   $('controls').hidden = !active;
   // Keep the keyboard's place when its button has just been replaced.
-  if (document.activeElement?.closest('[hidden]')) $(active ? 'toggle' : 'read').focus();
+  if (document.activeElement?.closest('[hidden]')) $(active ? 'toggle' : selection ? 'read' : 'settings').focus();
   $('toggle').textContent = state.status === 'paused' ? 'Resume' : 'Pause';
   $('back').disabled = !state.index;
   $('next').disabled = state.index + 1 >= state.total;
@@ -75,14 +82,29 @@ async function render(state = { status: 'idle' }) {
   };
   $('source').textContent = state.saveNote?.text ?? source;
   $('source').className = state.saveNote?.error ? 'error' : 'muted';
-  $('now').hidden = !state.error && !$('text').hidden;
-  $('now').className = state.error ? 'error' : 'muted';
-  $('now').textContent = state.error ?? hint;
+  $('now').hidden = !problem && !$('text').hidden;
+  $('now').className = problem ? 'error' : 'muted';
+  $('now').textContent = problem || hint;
 }
 
-const act = (promise) => promise.catch((error) => render({ status: 'error', error: error.message }));
+function act(promise) {
+  problem = '';
+  return promise.then(() => render(latest), (error) => {
+    showProblem(error.message);
+    render(latest);
+  });
+}
 
-listen('ui', { state: ({ state }) => render(state) });
+listen('ui', {
+  state({ state: { error, ...state } }) {
+    if (error) showProblem(error);
+    render(state);
+  },
+  problem({ error }) {
+    showProblem(error);
+    render(latest);
+  },
+});
 
 $('read').onclick = () => act(send('background', 'read', { text: selection }));
 $('toggle').onclick = () => act(send('player', 'toggle'));
@@ -123,7 +145,7 @@ try {
   hint = error.message;
 }
 const { error } = await chrome.storage.session.get('error');
-const state = await send('player', 'state');
+if (error) showProblem(error);
 // The player's own error may be an old one that has been shown.
-if (error) render({ status: 'error', error });
-else render(state?.status === 'error' ? { ...state, status: 'idle', error: undefined } : state);
+const { error: old, ...state } = (await send('player', 'state')) ?? latest;
+render(state);

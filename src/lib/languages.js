@@ -48,15 +48,18 @@ export const voiceName = (id) => id[3].toUpperCase() + id.slice(4) + (id[1] === 
 
 const count = (text, pattern) => text.match(pattern)?.length ?? 0;
 const HAN = /\p{Script=Han}/gu;
+const KANA_ANY = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 const DEVANAGARI = /\p{Script=Devanagari}+/gu;
 const LATIN_WORDS = /\p{Script=Latin}[\p{Script=Latin}\p{M}'’-]*/gu;
 
-// Chinese text may quote a little Japanese, so one kana isn't enough.
-const isJapanese = (text) => count(text, KANA) > count(text, HAN) / 5;
-
 // Characters and words that Japanese doesn't use.
 const CHINESE_ONLY = /[们們这這吗嗎呢吧么麼沒你您她很啊气东车长门问见语说话谁给让对时间个动发现开关头买卖读钱银铁难饭馆爱听华业过还进远边]|的[是人时時]/u;
+
+// Chinese text may quote a little Japanese or use の for decoration, so one kana
+// is only enough in something short, such as a headline.
+const isJapanese = (text) =>
+  count(text, KANA) > count(text, HAN) / 5 || (KANA_ANY.test(text) && count(text, HAN) < 20 && !CHINESE_ONLY.test(text));
 
 // Whether Kokoro speaks any of the text, or it has nothing but symbols.
 export const isReadable = (text) =>
@@ -74,7 +77,9 @@ export function planLanguages(text, { language, voices }, detected) {
     if (base === 'en') latin = LANGUAGES[latin].locale === 'en' ? latin : english;
     else latin = Object.keys(LANGUAGES).find((id) => 'fipe'.includes(id) && LANGUAGES[id].locale === base) ?? latin;
   }
-  return { latin, han: isJapanese(text) ? 'j' : 'z' };
+  // Characters alone can be either, so there the chosen language counts.
+  const japanese = isJapanese(text) || (language === 'j' && !CHINESE_ONLY.test(text));
+  return { latin, han: japanese ? 'j' : 'z' };
 }
 
 export const latinPart = (text) => (text.match(LATIN_WORDS) ?? []).join(' ');

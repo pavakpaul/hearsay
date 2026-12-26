@@ -10,7 +10,8 @@ function sentences(paragraph) {
   const out = [];
   for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(paragraph)) {
     const end = out.at(-1)?.slice(-12) ?? '';
-    const goesOn = (ABBREVIATION.test(end) && !/^[^\p{Script=Latin}\p{N}]*\p{Script=Han}/u.test(segment)) || (NUMBERED.test(end) && /^\d/.test(segment));
+    const goesOn =
+      (ABBREVIATION.test(end) && !/\p{Script=Han}/u.test(end + segment)) || (NUMBERED.test(end) && /^\d/.test(segment));
     if (goesOn) out[out.length - 1] += segment;
     else out.push(segment);
   }
