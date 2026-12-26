@@ -88,7 +88,7 @@ try {
   await page.goto(`${base}/page`);
   const popup = await context.newPage();
   watchErrors(popup);
-  await popup.setViewportSize({ width: 320, height: 340 });
+  await popup.setViewportSize({ width: 360, height: 420 });
   await popup.goto(`${origin}/popup.html`);
   const state = () => worker.evaluate(async () => (await chrome.runtime.sendMessage({ target: 'player', type: 'state' }).catch(() => null))?.value);
   // Playwright's own click is slow in background tabs, which skews timings.
@@ -131,7 +131,7 @@ try {
       requests.length = 0;
       await clickMenu();
       await until(async () => (await state())?.status === 'playing', 'playback');
-      await until(async () => /Heading/.test(await popup.textContent('#now')), 'popup text');
+      await until(async () => /Heading/.test(await popup.textContent('#text .current').catch(() => '')), 'popup text');
       await shot(popup, 'popup-playing');
       await press('toggle');
       const paused = await until(async () => ((await state()).status === 'paused' ? state() : null), 'pause');
@@ -225,6 +225,11 @@ try {
       assert.equal(await lastVoice('This is a perfectly ordinary English sentence about the weather today.'), 'af_bella');
       assert.equal(await lastVoice('今天天气很好，我们一起去公园散步吧。'), 'zm_yunxi');
       assert.equal(await lastVoice('これは日本語の文章です。今日は天気がいいですね。'), 'jf_alpha');
+      assert.equal(await lastVoice('你好'), 'zm_yunxi', 'short text');
+      requests.length = 0;
+      await readText('An English paragraph.\n今天天气很好。\nBack to English.');
+      await until(() => requests.length === 3, 'three sections');
+      assert.deepEqual(requests.map((r) => r.voice), ['af_bella', 'zm_yunxi', 'af_bella']);
       await options.uncheck('#matchLanguage');
       await options.click('#save');
       await status(/select text on any page/);
@@ -246,6 +251,29 @@ try {
       assert.equal(await popup.textContent('#speed-value'), '0.9×');
     });
 
+    await step('the popup keeps its layout while the highlight follows the speech', async () => {
+      await readText(Array.from({ length: 6 }, (_, i) => `Section ${i}. ${'More words to fill it. '.repeat(i * 2)}`).join('\n'));
+      const seen = new Map();
+      await until(async () => {
+        const now = await popup.evaluate(() => {
+          const part = document.querySelector('#text .current');
+          if (!part) return null;
+          const [box, inner] = [document.getElementById('text'), part].map((e) => e.getBoundingClientRect());
+          const toggle = document.getElementById('toggle').getBoundingClientRect();
+          return { text: part.textContent, layout: [box.height, toggle.top], visible: inner.top < box.bottom && inner.bottom > box.top };
+        });
+        if (now) seen.set(now.text, now);
+        if (seen.size === 5) await shot(popup, 'popup-highlight');
+        return seen.size >= 6;
+      }, 'all sections', 15_000);
+      assert.equal(new Set([...seen.values()].map((s) => String(s.layout))).size, 1, 'nothing moves');
+      await until(() => popup.evaluate(() => {
+        const [box, part] = ['#text', '#text .current'].map((q) => document.querySelector(q)?.getBoundingClientRect());
+        return !part || (part.top >= box.top - 1 && part.top < box.bottom);
+      }), 'the highlight to scroll into view');
+      await until(async () => (await state()).status === 'idle', 'the end');
+    });
+
     await step('audio downloads as one MP3, reusing what was already generated', async () => {
       const downloads = join(dir, 'downloads');
       await mkdir(downloads);
@@ -256,7 +284,7 @@ try {
       await clickMenu();
       await until(async () => (await state())?.status === 'playing', 'playback');
       await press('save');
-      await until(async () => /Saved to your downloads/.test(await popup.textContent('#save-note')), 'the note');
+      await until(async () => /Saved to your downloads/.test(await popup.textContent('#source')), 'the note');
       await shot(popup, 'popup-saved');
       const [name] = await until(async () => ((await mp3s()).length ? mp3s() : null), 'the file');
       assert.equal(name, 'Heading.mp3');
@@ -289,7 +317,7 @@ try {
       assert.equal((await state()).saveNote, undefined);
       failing = true;
       await player('save', { request: { ...request, text: text(3) } });
-      await until(async () => /Could not save the audio.*Bad voice/.test(await popup.textContent('#save-note')), 'error');
+      await until(async () => /Could not save the audio.*Bad voice/.test(await popup.textContent('#source')), 'error');
       failing = false;
     });
   }
@@ -320,19 +348,29 @@ try {
       await status(/Playing/, 60_000);
       console.log(`  first audio after ${Date.now() - start} ms`);
       await status(/select text on any page/, 30_000);
-      if (language !== 'z') return;
-      // With Chinese set up, English text should switch to an English voice, and Japanese should ask for setup.
+      if (!'az'.includes(language)) return;
+      // Whichever was chosen, the text decides; Japanese should ask for setup.
       const voiceUsed = (text) => worker.evaluate((text) => new Promise((resolve) => {
         const original = chrome.runtime.sendMessage;
+        const finish = (voice) => {
+          clearTimeout(timer);
+          chrome.runtime.sendMessage = original;
+          resolve(voice);
+        };
+        const timer = setTimeout(() => finish('none'), 500);
         chrome.runtime.sendMessage = async (message) => {
-          if (message.type === 'play') resolve(message.config.voice);
+          if (message.type === 'play') finish(message.config.voice);
         };
         const tab = { id: -1 };
         chrome.contextMenus.onClicked.dispatch({ selectionText: text }, tab);
-        setTimeout(() => { chrome.runtime.sendMessage = original; resolve('none'); }, 500);
       }), text);
       assert.equal(await voiceUsed('This is a perfectly ordinary English sentence about the weather today.'), 'af_heart');
       assert.equal(await voiceUsed('今天天气很好，我们一起去公园散步吧。'), 'zf_xiaoxiao');
+      assert.equal(await voiceUsed('你好'), 'zf_xiaoxiao');
+      assert.equal(await voiceUsed('Read aloud'), 'af_heart');
+      await worker.evaluate(() => chrome.contextMenus.onClicked.dispatch({ selectionText: '重庆的音乐。Good music.' }, { id: -1 }));
+      await until(async () => (await state())?.status === 'playing', 'mixed text to play', 20_000);
+      await until(async () => (await state()).status === 'idle', 'mixed text to finish', 20_000);
       assert.equal(await voiceUsed('これは日本語の文章です。今日は天気がいいですね。'), 'none');
       assert.match(await worker.evaluate(() => chrome.action.getTitle({})), /To read Japanese, choose it once/);
     });

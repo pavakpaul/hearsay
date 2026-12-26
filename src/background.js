@@ -1,6 +1,7 @@
 import { listen, send } from './lib/messages.js';
 import { ensurePlayer } from './lib/platform.js';
-import { languageFor, LANGUAGES } from './lib/languages.js';
+import { languageOf, LANGUAGES, latinPart, planLanguages } from './lib/languages.js';
+import { chunkText } from './lib/text.js';
 import { loadSettings, originPattern, saveSettings, voiceFor } from './lib/settings.js';
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
@@ -49,13 +50,15 @@ async function tabSelection(tab) {
   return text;
 }
 
-// Chooses the language to read the text in: its own if we're sure, else the one
-// chosen in the settings.
-async function pickLanguage(text, { language, matchLanguage }) {
-  if (!matchLanguage) return language;
-  const { isReliable, languages } = await chrome.i18n.detectLanguage(text.slice(0, 2000));
+// Works out which languages to read the text in, and with which voices.
+async function planVoices(text, config, language) {
+  if (language || !config.matchLanguage) return { voice: voiceFor(config, language ?? config.language) };
+  const { isReliable, languages } = await chrome.i18n.detectLanguage(latinPart(text).slice(0, 2000));
   const [top] = languages.sort((a, b) => b.percentage - a.percentage);
-  return (isReliable && top && languageFor(top.language, language)) || language;
+  const detected = top && { locale: top.language, reliable: isReliable, percentage: top.percentage };
+  const plan = planLanguages(text, config, detected);
+  const voices = Object.fromEntries(Object.keys(LANGUAGES).map((id) => [id, voiceFor(config, id)]));
+  return { plan, voices, voice: voiceFor(config, languageOf(text, plan) ?? config.language) };
 }
 
 // Returns what the player needs, or nothing if setup has to come first.
@@ -65,19 +68,20 @@ async function prepareRequest(text, language) {
   let config = settings[provider];
   if (provider === 'browser') {
     if (!settings.modelReady[config.mode]) return openSetup();
-    language ??= await pickLanguage(text, config);
-    const { name, download } = LANGUAGES[language];
-    if (download && !settings.languageReady[language]) {
+    const voices = await planVoices(text, config, language);
+    const used = voices.plan
+      ? chunkText(text, (part) => languageOf(part, voices.plan)).map((chunk) => chunk.language)
+      : [voices.voice[0]];
+    const missing = used.find((id) => LANGUAGES[id]?.download && !settings.languageReady[id]);
+    if (missing) {
+      const { name } = LANGUAGES[missing];
       throw new Error(`To read ${name}, choose it once in Settings, so that Hearsay can download its dictionary.`);
     }
-    config = { mode: config.mode, voice: voiceFor(config, language) };
+    config = { mode: config.mode, ...voices };
   } else {
     const allowed = config.baseUrl && (await chrome.permissions.contains({ origins: [originPattern(config.baseUrl)] }));
     if (!allowed) return openSetup();
-    if (provider === 'kokoro') {
-      language ??= await pickLanguage(text, config);
-      config = { ...config, voice: voiceFor(config, language) };
-    }
+    if (provider === 'kokoro') config = { ...config, ...(await planVoices(text, config, language)) };
   }
   return { text, provider, config, speed, wakeDelay };
 }

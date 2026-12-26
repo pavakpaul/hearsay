@@ -54,8 +54,15 @@ progress { width: 100%; accent-color: var(--accent); }
 kbd { font: 13px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
 
 /* Popup */
-.popup { width: 320px; padding: 16px; display: grid; gap: 14px; }
-#now { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.popup { width: 360px; padding: 16px; display: grid; gap: 14px; }
+#now { overflow-wrap: anywhere; }
+#text {
+  height: 176px; overflow-y: auto; scroll-behavior: smooth; overflow-wrap: anywhere; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); font-size: 14px;
+}
+#text p + p { margin-top: 8px; }
+#text .current { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 3px; }
+@media (prefers-reduced-motion: reduce) { #text { scroll-behavior: auto; } }
 .controls { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr; gap: 8px; }
 .controls button { padding: 6px 4px; }
 .speed { display: grid; grid-template-columns: auto 1fr 3.2em; gap: 10px; align-items: center; }

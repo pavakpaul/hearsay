@@ -1,5 +1,6 @@
 // Runs in the offscreen document: turns text into audio and plays it.
 import { listen, send } from './lib/messages.js';
+import { languageOf } from './lib/languages.js';
 import { createMp3, fileName } from './lib/mp3.js';
 import { chunkText } from './lib/text.js';
 import { closeOutput, openOutput, outputAwake } from './lib/wake.js';
@@ -27,22 +28,24 @@ function setState(next) {
 }
 
 function describe(status) {
-  return { status, text: session.chunks[session.index], index: session.index, total: session.chunks.length };
+  return { status, readingId: session.id, index: session.index, total: session.chunks.length };
 }
 
 function getReading({ text, provider, config }) {
   const key = JSON.stringify([text, provider, config]);
   if (reading?.key === key) return reading;
-  const chunks = chunkText(text);
+  const chunks = chunkText(text, (part) => config.plan && languageOf(part, config.plan));
   if (!chunks.length) throw new Error('There is no text to read in the selection.');
-  reading = { key, chunks, clips: [], config, engine: provider === 'browser' ? kokoro : openai };
+  reading = { id: Date.now(), key, chunks, clips: [], config, engine: provider === 'browser' ? kokoro : openai };
   return reading;
 }
 
 // Starts making a chunk's audio, unless that has already been done.
 function startClip({ clips, chunks, engine, config }, index, signal) {
   if (!clips[index]) {
-    const clip = engine.synthesize(chunks[index], config, signal);
+    const { text, language } = chunks[index];
+    const voice = config.voices?.[language] ?? config.voice;
+    const clip = engine.synthesize(text, { ...config, voice }, signal);
     clips[index] = clip;
     clip.catch(() => {
       if (clips[index] === clip) delete clips[index]; // allow a retry
@@ -79,7 +82,7 @@ async function save(from) {
     }
     const link = document.createElement('a');
     link.href = URL.createObjectURL(mp3.finish());
-    link.download = fileName(from.chunks[0]);
+    link.download = fileName(from.chunks[0].text);
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     saveNote = { text: 'Saved to your downloads.' };
@@ -201,6 +204,7 @@ listen('player', {
     audio.defaultPlaybackRate = audio.playbackRate = speed;
   },
   state: () => state,
+  text: () => reading && { id: reading.id, chunks: reading.chunks },
   async prepare({ mode, language }) {
     preparing++;
     clearTimeout(idleTimer);

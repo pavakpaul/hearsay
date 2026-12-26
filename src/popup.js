@@ -3,14 +3,52 @@ import { loadSettings, PROVIDERS, saveSettings } from './lib/settings.js';
 
 const $ = (id) => document.getElementById(id);
 
-function render(state = { status: 'idle' }) {
+let latest;
+let source = '';
+let shownReading;
+let parts = []; // one element per section of the text
+
+// Shows the whole text once, in a box of fixed height so that nothing moves.
+async function showText(id) {
+  if (id === shownReading) return;
+  shownReading = id;
+  const reading = await send('player', 'text');
+  if (reading?.id !== id) return;
+  $('text').replaceChildren();
+  parts = reading.chunks.map(({ text, startsParagraph }) => {
+    if (startsParagraph || !$('text').lastElementChild) $('text').append(document.createElement('p'));
+    const part = document.createElement('span');
+    part.textContent = text;
+    $('text').lastElementChild.append(part, ' ');
+    return part;
+  });
+  $('text').hidden = false;
+}
+
+function highlight(index) {
+  const part = parts[index];
+  if (part?.classList.contains('current')) return;
+  for (const other of parts) other.classList.remove('current');
+  if (!part) return;
+  part.classList.add('current');
+  // Centers the section, or shows its start if it is taller than the box.
+  const box = $('text');
+  const spare = Math.max(0, box.clientHeight - part.getBoundingClientRect().height);
+  const top = part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  box.scrollTo({ top: top - spare / 2 });
+}
+
+async function render(state = { status: 'idle' }) {
+  latest = state;
   const active = ['loading', 'playing', 'paused'].includes(state.status);
+  if (active) await showText(state.readingId);
+  if (latest !== state) return; // a newer state arrived meanwhile
+  highlight(active ? state.index : -1);
   $('read').hidden = active;
   $('controls').hidden = !active;
   $('toggle').textContent = state.status === 'paused' ? 'Resume' : 'Pause';
   $('back').disabled = !state.index;
   $('next').disabled = state.index + 1 >= state.total;
-  $('now').className = state.status === 'error' ? 'error' : active ? '' : 'muted';
   $('save').textContent = state.saving
     ? `Cancel download (${state.saving.done} of ${state.saving.total})`
     : active ? 'Download audio' : 'Download selection as audio';
@@ -18,10 +56,11 @@ function render(state = { status: 'idle' }) {
     if (state.saving) act(send('player', 'cancelSave'));
     else act(active ? send('player', 'save') : send('background', 'saveTab'));
   };
-  $('save-note').hidden = !state.saveNote;
-  $('save-note').textContent = state.saveNote?.text ?? '';
-  $('save-note').className = state.saveNote?.error ? 'error' : 'muted';
-  $('now').textContent = state.error ?? state.text ?? 'Select text on the page, then right-click and choose Read aloud.';
+  $('source').textContent = state.saveNote?.text ?? source;
+  $('source').className = state.saveNote?.error ? 'error' : 'muted';
+  $('now').hidden = !state.error && !$('text').hidden;
+  $('now').className = state.error ? 'error' : 'muted';
+  $('now').textContent = state.error ?? 'Select text on the page, then right-click and choose Read aloud.';
 }
 
 const act = (promise) => promise.catch((error) => render({ status: 'error', error: error.message }));
@@ -60,5 +99,5 @@ document.querySelector('.speed').addEventListener('wheel', (event) => {
 const settings = await loadSettings();
 $('speed').value = settings.speed;
 showSpeed();
-$('source').textContent = PROVIDERS[settings.provider].label;
+source = PROVIDERS[settings.provider].label;
 render((await send('player', 'state')) ?? undefined);

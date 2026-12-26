@@ -46,10 +46,40 @@ export const LANGUAGES = {
 
 export const voiceName = (id) => id[3].toUpperCase() + id.slice(4) + (id[1] === 'f' ? ' (female)' : ' (male)');
 
-// The voice to use for a detected locale such as "zh-CN", or undefined to keep
-// the chosen one. British and American English both count as English.
-export function languageFor(locale, preferred) {
-  const base = locale.split('-')[0];
-  if (LANGUAGES[preferred].locale === base) return preferred;
-  return Object.keys(LANGUAGES).find((id) => LANGUAGES[id].locale === base);
+const count = (text, pattern) => text.match(pattern)?.length ?? 0;
+const HAN = /\p{Script=Han}/gu;
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+const DEVANAGARI = /\p{Script=Devanagari}+/gu;
+const LATIN_WORDS = /\p{Script=Latin}[\p{Script=Latin}\p{M}'’-]*/gu;
+
+// Chinese text may quote a little Japanese, so one kana isn't enough.
+const isJapanese = (text) => count(text, KANA) > count(text, HAN) / 5;
+
+// Decides how to read a text that may mix languages. The writing system settles
+// most of it; `detected` ({ locale, reliable, percentage }) is the browser's
+// guess for the Latin-script part, which is often wrong for short texts.
+export function planLanguages(text, { language, voices }, detected) {
+  const english = voices.a || !voices.b ? 'a' : 'b';
+  let latin = 'zjh'.includes(language) ? english : language;
+  const words = count(text, LATIN_WORDS);
+  if (detected && (detected.reliable || (detected.percentage > 90 && words >= 3))) {
+    const base = detected.locale.split('-')[0];
+    if (base === 'en') latin = LANGUAGES[latin].locale === 'en' ? latin : english;
+    else latin = Object.keys(LANGUAGES).find((id) => 'fipe'.includes(id) && LANGUAGES[id].locale === base) ?? latin;
+  }
+  return { latin, han: isJapanese(text) ? 'j' : 'z' };
+}
+
+export const latinPart = (text) => (text.match(LATIN_WORDS) ?? []).join(' ');
+
+// The language of one sentence, or undefined if it has no words, e.g. "2024."
+export function languageOf(text, { latin, han }) {
+  const words = count(text, LATIN_WORDS);
+  const characters = count(text, HAN) + count(text, KANA);
+  const hindi = count(text, DEVANAGARI);
+  if (!words && !characters && !hindi) return undefined;
+  if (hindi > words && hindi > characters) return 'h';
+  // A Chinese or Japanese word is about two characters, so ties go to those.
+  if (characters < words) return latin;
+  return count(text, KANA) && isJapanese(text) ? 'j' : han;
 }

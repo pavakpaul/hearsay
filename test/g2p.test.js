@@ -7,7 +7,8 @@ import { numbersToChinese, syllableToPhonemes } from '../src/g2p/chinese.js';
 import { loadEspeak } from '../src/g2p/espeak.js';
 import { toPhonemes } from '../src/g2p/index.js';
 import { loadJapanese } from '../src/g2p/japanese.js';
-import { LANGUAGES, languageFor } from '../src/lib/languages.js';
+import { chunkText } from '../src/lib/text.js';
+import { languageOf, LANGUAGES, latinPart, planLanguages } from '../src/lib/languages.js';
 
 const modules = new URL('../node_modules/', import.meta.url);
 const bytes = (buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
@@ -58,9 +59,34 @@ test('every kind of pinyin syllable is covered', () => {
   for (const syllable of syllables.split(' ')) assert.notEqual(syllableToPhonemes(syllable), '', syllable);
 });
 
-test('detected locales choose a language, keeping the preferred English', () => {
-  assert.equal(languageFor('zh-TW', 'a'), 'z');
-  assert.equal(languageFor('en', 'b'), 'b');
-  assert.equal(languageFor('en', 'z'), 'a');
-  assert.equal(languageFor('de', 'a'), undefined);
+const plan = (text, language = 'a', detected, voices = {}) => planLanguages(text, { language, voices }, detected);
+const read = (text, ...rest) => languageOf(text, plan(text, ...rest));
+
+test('the writing system decides the language, even for short or mixed text', () => {
+  const texts = {
+    你好: 'z', 重庆的音乐: 'z', 臺灣的天氣很熱: 'z', '我用iPhone打开Google Chrome，然后安装了Hearsay extension。': 'z',
+    '日本語です': 'j', 'これはペンです': 'j', 'नमस्ते': 'h', 'Read aloud': 'a',
+    'The word 你好 (nǐ hǎo) means hello in Chinese.': 'a', '2024': undefined,
+  };
+  for (const [text, expected] of Object.entries(texts)) assert.equal(read(text), expected, text);
+  assert.equal(read('Read aloud', 'z'), 'a', 'English after choosing Chinese');
+  assert.equal(read('Read aloud', 'z', undefined, { b: 'bf_emma' }), 'b', 'the English voice that was saved');
+  assert.equal(latinPart('你好 hello, 世界 world'), 'hello world');
+});
+
+test("the browser's guess decides between Latin-script languages", () => {
+  const guess = (locale, reliable = false, percentage = 100) => ({ locale, reliable, percentage });
+  assert.equal(read('Hola, ¿cómo estás?', 'a', guess('es')), 'e');
+  assert.equal(read('Restaurant', 'a', guess('fr')), 'a', 'too short to trust');
+  assert.equal(read('Read this now', 'b', guess('en')), 'b');
+  assert.equal(read('Read this now', 'f', guess('en')), 'a');
+  assert.equal(read('Das ist ein Satz', 'a', guess('de', true)), 'a', 'unsupported');
+});
+
+test('a mixed selection switches language between sentences', () => {
+  const text = 'An English paragraph.\n今天天气很好。我们去公园吧。And back to English. 2024.';
+  const chunks = chunkText(text, (part) => languageOf(part, plan(text)));
+  assert.deepEqual(chunks.map((c) => [c.language, c.startsParagraph]), [['a', true], ['z', true], ['a', false]]);
+  const japanese = '東京。日本の首都です。';
+  assert.equal(languageOf('東京。', plan(japanese)), 'j', 'characters alone, in a Japanese text');
 });

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileName } from '../src/lib/mp3.js';
-import { chunkText, MAX_CHUNK, splitPhonemes } from '../src/lib/text.js';
+import { chunkText as chunk, MAX_CHUNK, splitPhonemes } from '../src/lib/text.js';
 import { loadSettings, normalizeBaseUrl, originPattern, voiceFor } from '../src/lib/settings.js';
+
+const chunkText = (text) => chunk(text).map((c) => c.text);
 
 test('the first chunk is one sentence and later ones are packed', () => {
   assert.deepEqual(chunkText('One here. Two here. Three here.'), ['One here.', 'Two here. Three here.']);
