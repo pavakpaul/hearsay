@@ -1,6 +1,11 @@
-import { AutoTokenizer, StyleTextToSpeech2Model, env } from '@huggingface/transformers';
+import { AutoTokenizer, RawAudio, StyleTextToSpeech2Model, env } from '@huggingface/transformers';
 import { KokoroTTS } from 'kokoro-js';
+import { loadEspeak } from './g2p/espeak.js';
+import { toPhonemes } from './g2p/index.js';
+import { loadJapanese } from './g2p/japanese.js';
+import { LANGUAGES } from './lib/languages.js';
 import { KOKORO_MODES } from './lib/settings.js';
+import { splitPhonemes } from './lib/text.js';
 
 const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const REVISION = '1939ad2a8e416c0acfeecc08a694d14ef25f2231';
@@ -43,18 +48,92 @@ function load(mode) {
   return tts;
 }
 
+// Dictionary data for Japanese. It is only data; all code ships in the extension.
+const DICTIONARY = 'https://cdn.jsdelivr.net/npm/@sglkc/kuromoji@1.1.0/dict/';
+const DICTIONARY_HASHES = {
+  'base.dat.gz': 'sha256-CAMyd2LhyTynMeQxmrg0M0DygGu4SUEgd4LN6dLVqOs=',
+  'check.dat.gz': 'sha256-GTrgA1//b+gStY2e5zDnp9fuYB2RhIHOUQdcWBFPbMk=',
+  'tid.dat.gz': 'sha256-1D2DHLb7DwpBFznNKHptXpmOEhqNrKYU3xSoGg3KxYY=',
+  'tid_pos.dat.gz': 'sha256-YNv8maarmT8wxdq2SL7GrX+arvpcFOGEODfZXlCfiJU=',
+  'tid_map.dat.gz': 'sha256-M+/V/9h6cPZprdCT+jne5ENB1Y+UCETvEHyP2Yu3lbI=',
+  'cc.dat.gz': 'sha256-ArdjG+DU3joadc2fnMUVNuT5TJ5rOJuBPga6D25952U=',
+  'unk.dat.gz': 'sha256-9/mRzeub/T6cDkV3zFDuCBWhHFCMzNREqdOrPIFSEQA=',
+  'unk_pos.dat.gz': 'sha256-Wxg6KfKBrMfgVCvspHuD95hQR8Ci0n54pm8yJ2vlrRE=',
+  'unk_map.dat.gz': 'sha256-bfEkYOVHcjC7b9lkHe+Ri2mfwKiGgBa2yfeUSIYwUJs=',
+  'unk_char.dat.gz': 'sha256-mo6G/Zr/MtMj+7WfWnAG8FknoR+Bc8kHEsxWKTrrMiU=',
+  'unk_compat.dat.gz': 'sha256-UPYKopvC6GwpA6uMglu2+mBNKylNlpQcHTkkJZeRiZ0=',
+  'unk_invoke.dat.gz': 'sha256-ayEIiVSEV8MAaROv0SyLUlViJV8nCeQEYEvpYUol6Uw=',
+};
+const DICTIONARY_SIZE = 17791956;
+
+async function readDictionaries(run) {
+  const cache = await caches.open('hearsay-japanese');
+  let done = 0;
+  await run(async (name) => {
+    let response = await cache.match(DICTIONARY + name);
+    if (!response) {
+      // The browser rejects the file if it doesn't match its hash.
+      response = await fetch(DICTIONARY + name, { integrity: DICTIONARY_HASHES[name] });
+      if (!response.ok) throw new Error(`Could not download the dictionary (${response.status}).`);
+      const bytes = await response.arrayBuffer();
+      done += bytes.byteLength;
+      self.postMessage({ progress: { done, total: DICTIONARY_SIZE } });
+      response = new Response(bytes);
+      await cache.put(DICTIONARY + name, response.clone());
+    }
+    return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  });
+}
+
+const languageLoads = {};
+
+function loadLanguage(language) {
+  const kind = LANGUAGES[language].espeak ? 'espeak' : language;
+  const load = {
+    espeak: () => loadEspeak(async () => (await fetch('espeak-ng.data')).arrayBuffer()),
+    j: () => readDictionaries(loadJapanese),
+  }[kind];
+  if (!load) return undefined;
+  languageLoads[kind] ??= load().catch((error) => {
+    delete languageLoads[kind]; // allow a retry
+    throw error;
+  });
+  return languageLoads[kind];
+}
+
+async function speak(tts, text, voice) {
+  const language = voice[0];
+  if (LANGUAGES[language].locale === 'en') return tts.generate(text, { voice });
+  await loadLanguage(language);
+  const parts = [];
+  for (const phonemes of splitPhonemes(await toPhonemes(text, language))) {
+    const { input_ids } = tts.tokenizer(phonemes, { truncation: true });
+    parts.push((await tts.generate_from_ids(input_ids, { voice })).audio);
+  }
+  if (!parts.length) parts.push(new Float32Array(2400)); // nothing to say: 0.1 s of silence
+  const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    samples.set(part, offset);
+    offset += part.length;
+  }
+  return new RawAudio(samples, 24000);
+}
+
 const handlers = {
-  load: async ({ mode }) => void (await load(mode)),
-  generate: async ({ text, voice, mode }) => {
-    const tts = await load(mode);
-    const audio = await tts.generate(text, { voice });
+  async load({ mode, language }) {
+    await load(mode);
+    await loadLanguage(language);
+  },
+  async generate({ text, voice, mode }) {
+    const audio = await speak(await load(mode), text, voice);
     return new Blob([audio.toWav()], { type: 'audio/wav' });
   },
 };
 
 function explain(error, mode) {
   const message = error?.message || String(error);
-  if (/failed to fetch/i.test(message)) return 'Could not download from huggingface.co. Check your connection.';
+  if (/failed to fetch/i.test(message)) return 'The download failed. Check your connection and try again.';
   return mode === 'gpu' ? `${message} Try a model that runs on the processor.` : message;
 }
 

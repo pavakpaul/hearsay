@@ -127,11 +127,11 @@ listen('player', {
     audio.defaultPlaybackRate = audio.playbackRate = speed;
   },
   state: () => state,
-  async prepare({ mode }) {
+  async prepare({ mode, language }) {
     preparing++;
     clearTimeout(idleTimer);
     try {
-      await kokoro.prepare(mode);
+      await kokoro.prepare(mode, language);
     } finally {
       preparing--;
       if (!session) setState(state);

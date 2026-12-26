@@ -31,7 +31,7 @@ function call(type, data) {
   });
 }
 
-export const prepare = (mode) => call('load', { mode });
+export const prepare = (mode, language) => call('load', { mode, language });
 
 export async function synthesize(text, { voice, mode }, signal) {
   const audio = await call('generate', { text, voice, mode });

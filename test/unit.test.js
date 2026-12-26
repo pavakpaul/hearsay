@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chunkText, MAX_CHUNK } from '../src/lib/text.js';
-import { normalizeBaseUrl, originPattern } from '../src/lib/settings.js';
+import { chunkText, MAX_CHUNK, splitPhonemes } from '../src/lib/text.js';
+import { loadSettings, normalizeBaseUrl, originPattern, voiceFor } from '../src/lib/settings.js';
 
 test('the first chunk is one sentence and later ones are packed', () => {
   assert.deepEqual(chunkText('One here. Two here. Three here.'), ['One here.', 'Two here. Three here.']);
@@ -38,4 +38,23 @@ test('base URLs are normalized from whatever was pasted', () => {
 
 test('origin patterns leave out the port', () => {
   assert.equal(originPattern('http://host:8880/v1'), 'http://host/*');
+});
+
+test('Chinese is cut into shorter chunks, and long phonemes are split', () => {
+  assert.ok(chunkText('这是一个句子。'.repeat(60)).every((c) => c.length <= 90));
+  const long = 'abc def, '.repeat(150).trim();
+  const parts = splitPhonemes(long);
+  assert.ok(parts.every((p) => p.length <= 500));
+  assert.equal(parts.join(' '), long);
+});
+
+test('settings saved by version 0.1.0 keep their voice', async () => {
+  const saved = { provider: 'browser', browser: { voice: 'bf_emma', mode: 'cpu' }, modelReady: { cpu: true } };
+  globalThis.chrome = { storage: { local: { get: async () => saved } } };
+  const { browser } = await loadSettings();
+  delete globalThis.chrome;
+  assert.equal(browser.language, 'b');
+  assert.equal(browser.mode, 'cpu');
+  assert.equal(voiceFor(browser, 'b'), 'bf_emma');
+  assert.equal(voiceFor(browser, 'z'), 'zf_xiaoxiao');
 });

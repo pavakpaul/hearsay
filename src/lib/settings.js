@@ -1,3 +1,5 @@
+import { LANGUAGES } from './languages.js';
+
 export const PROVIDERS = {
   browser: { label: 'In this browser' },
   kokoro: { label: 'Kokoro server', defaults: { baseUrl: '', apiKey: '', model: 'kokoro', voice: 'af_heart' } },
@@ -21,13 +23,24 @@ const DEFAULTS = {
   provider: 'browser',
   speed: 1,
   wakeDelay: 0, // seconds to hold the audio output open before speaking; 0 is off
-  browser: { voice: 'af_heart', mode: '' },
+  browser: {
+    mode: '',
+    language: 'a',
+    voices: {}, // the chosen voice of each language, by its key in LANGUAGES
+    matchLanguage: true, // switch language to suit the text
+  },
   modelReady: {}, // which modes have been downloaded and started, e.g. { cpu: true }
+  languageReady: {}, // languages whose extra download is done, e.g. { j: true }
 };
 
 export async function loadSettings() {
   const saved = await chrome.storage.local.get(null);
   const settings = { ...DEFAULTS, ...saved, browser: { ...DEFAULTS.browser, ...saved.browser } };
+  const { voice } = settings.browser; // version 0.1.0 had a single English voice
+  if (voice) {
+    settings.browser = { ...settings.browser, language: voice[0], voices: { [voice[0]]: voice } };
+    delete settings.browser.voice;
+  }
   for (const [id, { defaults }] of Object.entries(PROVIDERS)) {
     if (defaults) settings[id] = { ...defaults, ...saved[id] };
   }
@@ -35,6 +48,8 @@ export async function loadSettings() {
 }
 
 export const saveSettings = (patch) => chrome.storage.local.set(patch);
+
+export const voiceFor = ({ voices }, language) => voices[language] ?? LANGUAGES[language].voices[0];
 
 // Accepts what people paste (a web UI link, the full endpoint) and returns the
 // API base, e.g. http://host:8880/web/ -> http://host:8880/v1

@@ -1,6 +1,6 @@
 {
   "name": "hearsay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -13,8 +13,12 @@
     "package": "npm run build && cd dist && zip -qr ../hearsay.zip ."
   },
   "dependencies": {
+    "@echogarden/espeak-ng-emscripten": "^0.3.5",
     "@huggingface/transformers": "^3.8.1",
-    "kokoro-js": "^1.2.1"
+    "@sglkc/kuromoji": "^1.1.0",
+    "kokoro-js": "^1.2.1",
+    "phonemizer": "^1.2.1",
+    "pinyin-pro": "^3.29.5"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

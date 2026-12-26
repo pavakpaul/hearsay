@@ -1,6 +1,7 @@
 // Splits text into chunks that are quick to synthesize one at a time.
 
 export const MAX_CHUNK = 300; // Kokoro accepts about 510 phonemes per request.
+export const MAX_CHUNK_CJK = 90; // Chinese and Japanese characters stand for more sounds.
 
 const ABBREVIATION = /(?:^|[\s("'“])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|fig|no|vol|inc|ltd|co|dept|gov|gen|sen|rep|[A-Z])\.\s*$/i;
 
@@ -30,7 +31,10 @@ function splitLong(sentence, max) {
   return out;
 }
 
-export function chunkText(text, max = MAX_CHUNK) {
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+
+export function chunkText(text) {
+  const max = (text.match(CJK)?.length ?? 0) > text.length / 4 ? MAX_CHUNK_CJK : MAX_CHUNK;
   const chunks = [];
   for (const raw of text.split(/\n+/)) {
     const paragraph = raw.replace(/[\s\u200B\u00AD]+/g, (m) => (/\s/.test(m) ? ' ' : '')).trim();
@@ -48,4 +52,19 @@ export function chunkText(text, max = MAX_CHUNK) {
     if (current) chunks.push(current);
   }
   return chunks;
+}
+
+// Splits phonemes that are too long for the model, preferably after punctuation.
+export function splitPhonemes(phonemes, max = 500) {
+  const out = [];
+  let rest = phonemes.trim();
+  while (rest.length > max) {
+    const head = rest.slice(0, max);
+    const mark = Math.max(...[...'.!?;:,—'].map((c) => head.lastIndexOf(c))) + 1;
+    const cut = mark > max / 3 ? mark : head.lastIndexOf(' ') > 0 ? head.lastIndexOf(' ') : max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (/\p{L}/u.test(rest)) out.push(rest);
+  return out;
 }

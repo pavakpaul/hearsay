@@ -1,6 +1,7 @@
 import { listen, send } from './lib/messages.js';
 import { ensurePlayer } from './lib/platform.js';
-import { loadSettings, originPattern, saveSettings } from './lib/settings.js';
+import { languageFor, LANGUAGES } from './lib/languages.js';
+import { loadSettings, originPattern, saveSettings, voiceFor } from './lib/settings.js';
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   chrome.contextMenus.removeAll(() => {
@@ -48,12 +49,27 @@ async function readTab(tab) {
   await read(text);
 }
 
-async function read(text) {
+// Chooses the language to read the text in: its own if we're sure, else the one
+// chosen in the settings.
+async function pickLanguage(text, { language, matchLanguage }) {
+  if (!matchLanguage) return language;
+  const { isReliable, languages } = await chrome.i18n.detectLanguage(text.slice(0, 2000));
+  const [top] = languages.sort((a, b) => b.percentage - a.percentage);
+  return (isReliable && top && languageFor(top.language, language)) || language;
+}
+
+async function read(text, language) {
   const settings = await loadSettings();
   const { provider, speed, wakeDelay } = settings;
   let config = settings[provider];
   if (provider === 'browser') {
     if (!settings.modelReady[config.mode]) return openSetup();
+    language ??= await pickLanguage(text, config);
+    const { name, download } = LANGUAGES[language];
+    if (download && !settings.languageReady[language]) {
+      throw new Error(`To read ${name}, choose it once in Settings, so that Hearsay can download its dictionary.`);
+    }
+    config = { mode: config.mode, voice: voiceFor(config, language) };
   } else {
     const allowed = config.baseUrl && (await chrome.permissions.contains({ origins: [originPattern(config.baseUrl)] }));
     if (!allowed) return openSetup();
@@ -83,12 +99,15 @@ function showBadge({ status, error }) {
 listen('ui', { state: ({ state }) => showBadge(state) });
 
 listen('background', {
-  read: ({ text }) => read(text),
+  read: ({ text, language }) => read(text, language),
   readTab: () => readTab(),
-  async prepare({ mode }) {
+  async prepare({ mode, language }) {
     await ensurePlayer();
-    await send('player', 'prepare', { mode });
-    const { modelReady } = await loadSettings();
-    await saveSettings({ modelReady: { ...modelReady, [mode]: true } });
+    await send('player', 'prepare', { mode, language });
+    const { modelReady, languageReady } = await loadSettings();
+    await saveSettings({
+      modelReady: { ...modelReady, [mode]: true },
+      languageReady: { ...languageReady, [language]: true },
+    });
   },
 });

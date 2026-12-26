@@ -14,7 +14,7 @@
     <fieldset>
       <legend>Voice source</legend>
       <div class="sources">
-        <label><input type="radio" name="provider" value="browser"><span><strong>In this browser</strong><span class="muted">Kokoro runs on this computer. Your text stays here. English only.</span></span></label>
+        <label><input type="radio" name="provider" value="browser"><span><strong>In this browser</strong><span class="muted">Kokoro runs on this computer. Your text stays here.</span></span></label>
         <label><input type="radio" name="provider" value="kokoro"><span><strong>Kokoro server</strong><span class="muted">Your own Kokoro-FastAPI, on this computer or your network.</span></span></label>
         <label><input type="radio" name="provider" value="openai"><span><strong>OpenAI</strong><span class="muted">Cloud voices. Needs an API key, and OpenAI charges for use.</span></span></label>
         <label><input type="radio" name="provider" value="custom"><span><strong>Other server</strong><span class="muted">Any service compatible with the OpenAI speech API.</span></span></label>
@@ -30,7 +30,9 @@
         </select>
         <small id="gpu-note"></small>
       </label>
+      <label class="field"><span>Language</span><select id="language"></select></label>
       <label class="field"><span>Voice</span><select id="browser-voice"></select></label>
+      <label class="check"><input type="checkbox" id="matchLanguage"><span>Switch language to match the text<small>Each language uses the voice you last saved for it.</small></span></label>
     </div>
 
     <div class="fields" id="server-fields" hidden>

@@ -1,9 +1,10 @@
 import { listVoices } from './engines/openai.js';
-import { KOKORO_VOICES, voiceName } from './lib/kokoro-voices.js';
+import { LANGUAGES, voiceName } from './lib/languages.js';
 import { listen, send } from './lib/messages.js';
-import { KOKORO_MODES, loadSettings, normalizeBaseUrl, originPattern, PROVIDERS, saveSettings } from './lib/settings.js';
+import {
+  KOKORO_MODES, loadSettings, normalizeBaseUrl, originPattern, PROVIDERS, saveSettings, voiceFor,
+} from './lib/settings.js';
 
-const SAMPLE = 'Hello! This is how your pages will sound.';
 const FIELDS = ['baseUrl', 'apiKey', 'model', 'voice'];
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,21 @@ function status(text, isError = false) {
 const downloaded = (mode) =>
   Object.keys(settings.modelReady).some((ready) => KOKORO_MODES[ready].dtype === KOKORO_MODES[mode].dtype);
 
+function missingDownloads() {
+  const { mode, language } = settings.browser;
+  const { download } = LANGUAGES[language];
+  const missing = [];
+  if (!downloaded(mode)) missing.push(`model (${KOKORO_MODES[mode].size})`);
+  if (download && !settings.languageReady[language]) missing.push(`dictionary (${download})`);
+  return missing;
+}
+
+function showVoices() {
+  const { language } = settings.browser;
+  $('browser-voice').replaceChildren(...LANGUAGES[language].voices.map((id) => new Option(voiceName(id), id)));
+  $('browser-voice').value = voiceFor(settings.browser, language);
+}
+
 async function hasGpu() {
   const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
   return Boolean(adapter && !adapter.info?.isFallbackAdapter);
@@ -32,8 +48,8 @@ function render() {
   $('server-fields').hidden = local;
   $('load-voices').hidden = local || id === 'openai';
   $('key-optional').hidden = id === 'openai';
-  const needsDownload = local && !downloaded($('mode').value);
-  $('save').textContent = needsDownload ? `Download model (${KOKORO_MODES[$('mode').value].size}) and test` : 'Save and test';
+  const downloads = local ? missingDownloads() : [];
+  $('save').textContent = downloads.length ? `Download ${downloads.join(' and ')}, then test` : 'Save and test';
   $('save').disabled = $('load-voices').disabled = busy;
 }
 
@@ -50,7 +66,16 @@ function showProvider() {
 // Keeps edits when switching between sources; stored only on save.
 function keepEdits() {
   const id = provider();
-  if (id === 'browser') settings.browser = { voice: $('browser-voice').value, mode: $('mode').value };
+  if (id === 'browser') {
+    const { browser } = settings;
+    browser.mode = $('mode').value;
+    browser.matchLanguage = $('matchLanguage').checked;
+    if (browser.language === $('language').value) browser.voices[browser.language] = $('browser-voice').value;
+    else {
+      browser.language = $('language').value;
+      showVoices();
+    }
+  }
   else settings[id] = Object.fromEntries(FIELDS.map((field) => [field, $(field).value.trim()]));
 }
 
@@ -93,10 +118,11 @@ $('form').onsubmit = (event) => {
     const id = provider();
     keepEdits();
     if (id === 'browser') {
-      const { mode } = settings.browser;
-      status(downloaded(mode) ? 'Loading the model…' : 'Downloading the model. This happens only once.');
-      await send('background', 'prepare', { mode });
+      const { mode, language } = settings.browser;
+      status(missingDownloads().length ? 'Downloading. This happens only once.' : 'Loading the model…');
+      await send('background', 'prepare', { mode, language });
       settings.modelReady[mode] = true;
+      settings.languageReady[language] = true;
     } else {
       const config = await connect(id);
       if (!config.model || !config.voice) throw new Error('Enter a model and a voice.');
@@ -104,7 +130,9 @@ $('form').onsubmit = (event) => {
     }
     await saveSettings({ provider: id, [id]: settings[id], wakeDelay: Number($('wakeDelay').value) });
     status('Saved. Generating a test…');
-    await send('background', 'read', { text: SAMPLE });
+    // Kokoro's voice names start with their language; other services' don't.
+    const language = id === 'browser' ? settings.browser.language : id === 'kokoro' ? settings.kokoro.voice[0] : 'a';
+    await send('background', 'read', { text: (LANGUAGES[language] ?? LANGUAGES.a).sample, language });
   });
 };
 
@@ -131,13 +159,10 @@ listen('ui', {
   },
 });
 
-for (const [group, voices] of Object.entries(KOKORO_VOICES)) {
-  const element = document.createElement('optgroup');
-  element.label = group;
-  element.append(...voices.map((id) => new Option(voiceName(id), id)));
-  $('browser-voice').append(element);
-}
-$('browser-voice').value = settings.browser.voice;
+$('language').append(...Object.entries(LANGUAGES).map(([id, { name }]) => new Option(name, id)));
+$('language').value = settings.browser.language;
+$('matchLanguage').checked = settings.browser.matchLanguage;
+showVoices();
 $('wakeDelay').value = settings.wakeDelay;
 $('form').elements.provider.value = settings.provider;
 

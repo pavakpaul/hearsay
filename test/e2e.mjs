@@ -105,6 +105,7 @@ try {
   await step('the setup page opens on install with the browser voice selected', async () => {
     assert.ok(await options.isChecked('[value=browser]'));
     assert.match(await options.textContent('#save'), /Download model/);
+    assert.equal(await options.inputValue('#browser-voice'), 'af_heart');
     await shot(options, 'setup-browser');
   });
 
@@ -203,12 +204,30 @@ try {
     await step('Kokoro downloads and speaks in the browser', async () => {
       await options.check('[value=browser]');
       await options.selectOption('#mode', process.argv[3] ?? 'compact');
+      const language = process.argv[4] ?? 'a';
+      await options.selectOption('#language', language);
+      await shot(options, `setup-language-${language}`);
       await options.click('#save');
       await status(/Saved\. Generating/, 100_000);
       const start = Date.now();
       await status(/Playing/, 60_000);
       console.log(`  first audio after ${Date.now() - start} ms`);
-      await status(/select text on any page/, 20_000);
+      await status(/select text on any page/, 30_000);
+      if (language !== 'z') return;
+      // With Chinese set up, English text should switch to an English voice, and Japanese should ask for setup.
+      const voiceUsed = (text) => worker.evaluate((text) => new Promise((resolve) => {
+        const original = chrome.runtime.sendMessage;
+        chrome.runtime.sendMessage = async (message) => {
+          if (message.type === 'play') resolve(message.config.voice);
+        };
+        const tab = { id: -1 };
+        chrome.contextMenus.onClicked.dispatch({ selectionText: text }, tab);
+        setTimeout(() => { chrome.runtime.sendMessage = original; resolve('none'); }, 500);
+      }), text);
+      assert.equal(await voiceUsed('This is a perfectly ordinary English sentence about the weather today.'), 'af_heart');
+      assert.equal(await voiceUsed('今天天气很好，我们一起去公园散步吧。'), 'zf_xiaoxiao');
+      assert.equal(await voiceUsed('これは日本語の文章です。今日は天気がいいですね。'), 'none');
+      assert.match(await worker.evaluate(() => chrome.action.getTitle({})), /To read Japanese, choose it once/);
     });
   }
 
