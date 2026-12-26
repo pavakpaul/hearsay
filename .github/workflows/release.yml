@@ -1,0 +1,25 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Check that the tag matches the version
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version static/manifest.json)"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package
+      - run: gh release create "$GITHUB_REF_NAME" hearsay-chrome.zip hearsay-firefox.zip --verify-tag --title "Hearsay ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
