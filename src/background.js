@@ -50,7 +50,7 @@ async function readTab(tab) {
 
 async function read(text) {
   const settings = await loadSettings();
-  const { provider, speed } = settings;
+  const { provider, speed, wakeDelay } = settings;
   let config = settings[provider];
   if (provider === 'browser') {
     if (!settings.modelReady[config.mode]) return openSetup();
@@ -59,7 +59,7 @@ async function read(text) {
     if (!allowed) return openSetup();
   }
   await ensurePlayer();
-  await send('player', 'play', { text, provider, config, speed });
+  await send('player', 'play', { text, provider, config, speed, wakeDelay });
 }
 
 const openSetup = () => chrome.runtime.openOptionsPage();

@@ -102,7 +102,7 @@ $('form').onsubmit = (event) => {
       if (!config.model || !config.voice) throw new Error('Enter a model and a voice.');
       if (id === 'openai' && !config.apiKey) throw new Error('Enter your OpenAI API key.');
     }
-    await saveSettings({ provider: id, [id]: settings[id] });
+    await saveSettings({ provider: id, [id]: settings[id], wakeDelay: Number($('wakeDelay').value) });
     status('Saved. Generating a test…');
     await send('background', 'read', { text: SAMPLE });
   });
@@ -138,6 +138,7 @@ for (const [group, voices] of Object.entries(KOKORO_VOICES)) {
   $('browser-voice').append(element);
 }
 $('browser-voice').value = settings.browser.voice;
+$('wakeDelay').value = settings.wakeDelay;
 $('form').elements.provider.value = settings.provider;
 
 const gpu = await hasGpu();

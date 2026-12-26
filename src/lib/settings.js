@@ -20,6 +20,7 @@ export const KOKORO_MODES = {
 const DEFAULTS = {
   provider: 'browser',
   speed: 1,
+  wakeDelay: 0, // seconds to hold the audio output open before speaking; 0 is off
   browser: { voice: 'af_heart', mode: '' },
   modelReady: {}, // which modes have been downloaded and started, e.g. { cpu: true }
 };

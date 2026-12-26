@@ -11,6 +11,8 @@ You choose where the voice comes from:
 
 The toolbar button has pause, skip, stop and speed controls. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
 
+If your DAC or wireless speakers cut off the first word, set a **Wake-up delay** in the settings.
+
 ## Install from source
 
 Needs Node.js 20 or later.

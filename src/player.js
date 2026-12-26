@@ -1,6 +1,7 @@
 // Runs in the offscreen document: turns text into audio and plays it.
 import { listen, send } from './lib/messages.js';
 import { chunkText } from './lib/text.js';
+import { closeOutput, openOutput, outputAwake } from './lib/wake.js';
 import * as kokoro from './engines/kokoro.js';
 import * as openai from './engines/openai.js';
 
@@ -33,16 +34,35 @@ function clip(current, index) {
 function stop(next = { status: 'idle' }) {
   session?.abort.abort();
   session = undefined;
+  closeOutput();
   audio.pause();
   if (audio.src) URL.revokeObjectURL(audio.src);
   audio.removeAttribute('src');
   setState(next);
 }
 
+// Plays the loaded chunk, first giving the audio device time to wake up.
+async function startAudio(current) {
+  const { index } = current;
+  if (current.wakeDelay) {
+    openOutput();
+    await outputAwake(current.wakeDelay);
+    if (session !== current || current.index !== index || current.paused) return;
+  }
+  await audio.play();
+  if (session === current && !current.paused) setState(describe('playing'));
+}
+
+function fail(current, error) {
+  // Pausing or skipping interrupts play(), which is not a failure.
+  if (session === current && error.name !== 'AbortError') stop({ status: 'error', error: error.message });
+}
+
 async function playFrom(index) {
   const current = session;
   current.index = index;
   setState(describe(current.paused ? 'paused' : 'loading'));
+  if (current.wakeDelay && !current.paused) openOutput(); // wakes while speech is generated
   try {
     const blob = await clip(current, index);
     if (session !== current || current.index !== index) return;
@@ -51,13 +71,9 @@ async function playFrom(index) {
     if (audio.src) URL.revokeObjectURL(audio.src);
     audio.src = URL.createObjectURL(blob);
     audio.defaultPlaybackRate = audio.playbackRate = current.speed;
-    if (current.paused) return;
-    await audio.play();
-    if (session === current && !current.paused) setState(describe('playing'));
+    if (!current.paused) await startAudio(current);
   } catch (error) {
-    // Pausing or skipping interrupts play(), which is not a failure.
-    if (session !== current || error.name === 'AbortError') return;
-    stop({ status: 'error', error: error.message });
+    fail(current, error);
   }
 }
 
@@ -75,12 +91,12 @@ kokoro.setProgressListener((progress) => {
 });
 
 listen('player', {
-  play({ text, provider, config, speed }) {
+  play({ text, provider, config, speed, wakeDelay }) {
     stop();
     const chunks = chunkText(text);
     if (!chunks.length) return setState({ status: 'error', error: 'There is no text to read in the selection.' });
     const engine = provider === 'browser' ? kokoro : openai;
-    session = { chunks, index: 0, clips: [], abort: new AbortController(), engine, config, speed, paused: false };
+    session = { chunks, index: 0, clips: [], abort: new AbortController(), engine, config, speed, wakeDelay, paused: false };
     playFrom(0);
   },
   toggle() {
@@ -88,13 +104,12 @@ listen('player', {
     session.paused = !session.paused;
     if (session.paused) {
       audio.pause();
+      closeOutput(); // let the device sleep during a long pause
       setState(describe('paused'));
     } else if (audio.src && !audio.ended) {
       const current = session;
-      audio.play().then(
-        () => session === current && !current.paused && setState(describe('playing')),
-        (error) => session === current && error.name !== 'AbortError' && stop({ status: 'error', error: error.message }),
-      );
+      setState(describe('loading'));
+      startAudio(current).catch((error) => fail(current, error));
     } else playFrom(session.index);
   },
   skip({ by }) {

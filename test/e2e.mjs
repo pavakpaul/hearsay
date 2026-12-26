@@ -89,6 +89,8 @@ try {
   await popup.setViewportSize({ width: 320, height: 260 });
   await popup.goto(`${origin}/popup.html`);
   const state = () => worker.evaluate(async () => (await chrome.runtime.sendMessage({ target: 'player', type: 'state' }).catch(() => null))?.value);
+  // Playwright's own click is slow in background tabs, which skews timings.
+  const press = (id) => popup.evaluate((id) => document.getElementById(id).click(), id);
   const shot = (p, name) => SCREENSHOTS && p.screenshot({ path: join(SCREENSHOTS, `${name}.png`), fullPage: true });
 
   const clickMenu = async () => {
@@ -128,13 +130,13 @@ try {
       await until(async () => (await state())?.status === 'playing', 'playback');
       await until(async () => /Heading/.test(await popup.textContent('#now')), 'popup text');
       await shot(popup, 'popup-playing');
-      await popup.click('#toggle');
+      await press('toggle');
       const paused = await until(async () => ((await state()).status === 'paused' ? state() : null), 'pause');
       await new Promise((r) => setTimeout(r, 1200));
       assert.deepEqual(await state(), paused, 'nothing advances while paused');
-      await popup.click('#next');
+      await press('next');
       assert.equal((await state()).index, paused.index + 1);
-      await popup.click('#toggle');
+      await press('toggle');
       await until(async () => (await state()).status === 'idle', 'the end');
       assert.deepEqual(requests.map((r) => r.input), ['Heading', 'First sentence. Second sentence.', 'Another paragraph.']);
     });
@@ -142,13 +144,45 @@ try {
     await step('stop ends playback, and server errors are shown', async () => {
       await clickMenu();
       await until(async () => (await state()).status === 'playing', 'playback');
-      await popup.click('#stop');
+      await press('stop');
       await until(async () => (await state()).status === 'idle', 'stop');
       failing = true;
       await clickMenu();
       await until(async () => /400\. Bad voice/.test(await popup.textContent('#now')), 'error text');
       assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), '!');
       failing = false;
+    });
+
+    await step('the wake-up delay holds back speech, also after a pause', async () => {
+      const playing = async (start) => {
+        const from = Date.now();
+        await start();
+        await until(async () => (await state())?.status === 'playing', 'playback');
+        return Date.now() - from;
+      };
+      const normal = await playing(clickMenu);
+      await press('stop');
+      await options.bringToFront();
+      await options.selectOption('#wakeDelay', '1.5');
+      await shot(options, 'setup-delay');
+      await options.click('#save');
+      await status(/select text on any page/);
+      const delayed = await playing(clickMenu);
+      await press('toggle');
+      const resumed = await playing(() => press('toggle'));
+      console.log(`  start ${normal} ms, with delay ${delayed} ms, resume ${resumed} ms`);
+      assert.ok(normal < 1000 && delayed > 1400 && resumed > 1400 && resumed < 2500);
+      await until(async () => (await state()).index === 1, 'the next chunk');
+      const next = Date.now();
+      await until(async () => (await state()).status === 'playing', 'the next chunk to play');
+      assert.ok(Date.now() - next < 500, 'only the start is delayed');
+      // Pausing and resuming during the wait must not leave it stuck.
+      await press('stop');
+      await clickMenu();
+      await until(async () => (await state()).status === 'loading', 'loading');
+      await press('toggle');
+      await press('toggle');
+      await until(async () => (await state()).status === 'idle', 'the end');
     });
   }
 
