@@ -12,7 +12,9 @@
     <button id="next">Next</button>
     <button id="stop">Stop</button>
   </div>
-  <label class="speed">Speed <input id="speed" type="range" min="0.5" max="3" step="0.1"><output id="speed-value"></output></label>
+  <button id="save"></button>
+  <p id="save-note" role="status" hidden></p>
+  <label class="speed" title="Scroll to change">Speed <input id="speed" type="range" min="0.5" max="3" step="0.1"><output id="speed-value"></output></label>
   <div class="foot"><span id="source" class="muted"></span><button id="settings">Settings</button></div>
   <script type="module" src="popup.js"></script>
 </body>

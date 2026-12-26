@@ -5,12 +5,14 @@ import {
   KOKORO_MODES, loadSettings, normalizeBaseUrl, originPattern, PROVIDERS, saveSettings, voiceFor,
 } from './lib/settings.js';
 
-const FIELDS = ['baseUrl', 'apiKey', 'model', 'voice'];
+const FIELDS = ['baseUrl', 'apiKey', 'model'];
+const hasLanguages = (id) => id === 'browser' || id === 'kokoro';
 
 const $ = (id) => document.getElementById(id);
 const provider = () => $('form').elements.provider.value;
 const settings = await loadSettings();
 let busy = false;
+let serverVoices = []; // listed by the Kokoro server
 
 function status(text, isError = false) {
   $('status').textContent = text;
@@ -30,10 +32,36 @@ function missingDownloads() {
   return missing;
 }
 
+const setSuggestions = (voices) => $('voices').replaceChildren(...voices.map((voice) => new Option(voice, voice)));
+
+// Browsers only suggest voices that match the text in the field. So it empties
+// while in use, showing its value as the placeholder, to offer all of them.
+const setVoice = (voice) => ($('voice').value = $('voice').placeholder = voice);
+$('voice').onfocus = () => {
+  $('voice').placeholder = $('voice').value;
+  $('voice').value = '';
+};
+$('voice').onblur = () => setVoice($('voice').value.trim() || $('voice').placeholder);
+
+// Fills in the voice for the chosen source and language.
 function showVoices() {
-  const { language } = settings.browser;
-  $('browser-voice').replaceChildren(...LANGUAGES[language].voices.map((id) => new Option(voiceName(id), id)));
-  $('browser-voice').value = voiceFor(settings.browser, language);
+  const id = provider();
+  const config = settings[id];
+  if (!hasLanguages(id)) {
+    setVoice(config.voice);
+    return setSuggestions(PROVIDERS[id].voices ?? []);
+  }
+  const { language } = config;
+  $('language').value = language;
+  $('matchLanguage').checked = config.matchLanguage;
+  if (id === 'browser') {
+    $('browser-voice').replaceChildren(...LANGUAGES[language].voices.map((v) => new Option(voiceName(v), v)));
+    $('browser-voice').value = voiceFor(config, language);
+  } else {
+    const listed = serverVoices.filter((voice) => voice[0] === language);
+    setSuggestions(listed.length ? listed : LANGUAGES[language].voices);
+    setVoice(voiceFor(config, language));
+  }
 }
 
 async function hasGpu() {
@@ -46,6 +74,9 @@ function render() {
   const local = id === 'browser';
   $('browser-fields').hidden = !local;
   $('server-fields').hidden = local;
+  $('language-field').hidden = $('match-field').hidden = !hasLanguages(id);
+  $('browser-voice-field').hidden = !local;
+  $('voice-field').hidden = local;
   $('load-voices').hidden = local || id === 'openai';
   $('key-optional').hidden = id === 'openai';
   const downloads = local ? missingDownloads() : [];
@@ -55,10 +86,8 @@ function render() {
 
 function showProvider() {
   const id = provider();
-  if (id !== 'browser') {
-    for (const field of FIELDS) $(field).value = settings[id][field];
-    $('voices').replaceChildren(...(PROVIDERS[id].voices ?? []).map((voice) => new Option(voice, voice)));
-  }
+  if (id !== 'browser') for (const field of FIELDS) $(field).value = settings[id][field];
+  showVoices();
   status('');
   render();
 }
@@ -66,17 +95,19 @@ function showProvider() {
 // Keeps edits when switching between sources; stored only on save.
 function keepEdits() {
   const id = provider();
-  if (id === 'browser') {
-    const { browser } = settings;
-    browser.mode = $('mode').value;
-    browser.matchLanguage = $('matchLanguage').checked;
-    if (browser.language === $('language').value) browser.voices[browser.language] = $('browser-voice').value;
-    else {
-      browser.language = $('language').value;
-      showVoices();
-    }
+  const config = settings[id];
+  if (id === 'browser') config.mode = $('mode').value;
+  else for (const field of FIELDS) config[field] = $(field).value.trim();
+  const voice = id === 'browser' ? $('browser-voice').value : $('voice').value.trim() || $('voice').placeholder;
+  if (!hasLanguages(id)) {
+    config.voice = voice;
+    return;
   }
-  else settings[id] = Object.fromEntries(FIELDS.map((field) => [field, $(field).value.trim()]));
+  config.matchLanguage = $('matchLanguage').checked;
+  if (config.language !== $('language').value) {
+    config.language = $('language').value;
+    showVoices();
+  } else config.voices[config.language] = voice;
 }
 
 // Must be called straight from a click, or the browser refuses to ask.
@@ -125,14 +156,13 @@ $('form').onsubmit = (event) => {
       settings.languageReady[language] = true;
     } else {
       const config = await connect(id);
-      if (!config.model || !config.voice) throw new Error('Enter a model and a voice.');
+      if (!config.model || !(config.voice || hasLanguages(id))) throw new Error('Enter a model and a voice.');
       if (id === 'openai' && !config.apiKey) throw new Error('Enter your OpenAI API key.');
     }
     await saveSettings({ provider: id, [id]: settings[id], wakeDelay: Number($('wakeDelay').value) });
     status('Saved. Generating a test…');
-    // Kokoro's voice names start with their language; other services' don't.
-    const language = id === 'browser' ? settings.browser.language : id === 'kokoro' ? settings.kokoro.voice[0] : 'a';
-    await send('background', 'read', { text: (LANGUAGES[language] ?? LANGUAGES.a).sample, language });
+    const language = hasLanguages(id) ? settings[id].language : 'a';
+    await send('background', 'read', { text: LANGUAGES[language].sample, language, fresh: true });
   });
 };
 
@@ -141,7 +171,10 @@ $('load-voices').onclick = () =>
     const id = provider();
     keepEdits();
     const voices = await listVoices(await connect(id));
-    $('voices').replaceChildren(...voices.map((voice) => new Option(voice, voice)));
+    if (id === 'kokoro') {
+      serverVoices = voices;
+      showVoices();
+    } else setSuggestions(voices);
     status(voices.length ? `Found ${voices.length} voices. Pick one in the Voice field.` : 'The server listed no voices. Type a name instead.');
   });
 
@@ -160,9 +193,6 @@ listen('ui', {
 });
 
 $('language').append(...Object.entries(LANGUAGES).map(([id, { name }]) => new Option(name, id)));
-$('language').value = settings.browser.language;
-$('matchLanguage').checked = settings.browser.matchLanguage;
-showVoices();
 $('wakeDelay').value = settings.wakeDelay;
 $('form').elements.provider.value = settings.provider;
 

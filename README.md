@@ -4,12 +4,14 @@ A browser extension that reads selected text aloud with natural voices. Select t
 
 You choose where the voice comes from:
 
-- **In this browser** (default): [Kokoro](https://github.com/hexgrad/kokoro) runs on your computer. It uses the graphics card if it can and the processor otherwise. It needs one 326 MB download, or 92 MB for a compact version that runs slower. It speaks English, Chinese, French, Hindi, Italian, Japanese, Portuguese and Spanish, and can switch language to match the text. Japanese needs another 18 MB for its dictionary.
+- **In this browser** (default): [Kokoro](https://github.com/hexgrad/kokoro) runs on your computer. It uses the graphics card if it can and the processor otherwise. It needs one 326 MB download, or 92 MB for a compact version that runs slower. Japanese needs another 18 MB for its dictionary.
 - **Kokoro server:** your own [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), on your computer or network.
 - **OpenAI**, with your API key.
 - **Other server:** anything compatible with the OpenAI `/v1/audio/speech` API.
 
-The toolbar button has pause, skip, stop and speed controls. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
+Kokoro speaks English, Chinese, French, Hindi, Italian, Japanese, Portuguese and Spanish. Hearsay can switch language to match the text, with a voice of your choice for each.
+
+The toolbar button has pause, skip, stop and speed controls, and can download the speech as an MP3 file. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
 
 If your DAC or wireless speakers cut off the first word, set a **Wake-up delay** in the settings.
 

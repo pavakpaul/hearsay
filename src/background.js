@@ -17,7 +17,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'read-selection') report(readTab(tab));
+  if (command === 'read-selection') report(tabSelection(tab).then((text) => read(text)));
   if (command === 'toggle-pause') report(send('player', 'toggle'));
 });
 
@@ -42,11 +42,11 @@ async function selectedText(target) {
   }
 }
 
-async function readTab(tab) {
+async function tabSelection(tab) {
   tab ??= (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   const text = tab ? await selectedText({ tabId: tab.id, allFrames: true }) : '';
   if (!text) throw new Error('Select some text first. On some pages only the right-click menu works.');
-  await read(text);
+  return text;
 }
 
 // Chooses the language to read the text in: its own if we're sure, else the one
@@ -58,7 +58,8 @@ async function pickLanguage(text, { language, matchLanguage }) {
   return (isReliable && top && languageFor(top.language, language)) || language;
 }
 
-async function read(text, language) {
+// Returns what the player needs, or nothing if setup has to come first.
+async function prepareRequest(text, language) {
   const settings = await loadSettings();
   const { provider, speed, wakeDelay } = settings;
   let config = settings[provider];
@@ -73,9 +74,27 @@ async function read(text, language) {
   } else {
     const allowed = config.baseUrl && (await chrome.permissions.contains({ origins: [originPattern(config.baseUrl)] }));
     if (!allowed) return openSetup();
+    if (provider === 'kokoro') {
+      language ??= await pickLanguage(text, config);
+      config = { ...config, voice: voiceFor(config, language) };
+    }
   }
+  return { text, provider, config, speed, wakeDelay };
+}
+
+// `fresh` generates the audio again even if the player still has it.
+async function read(text, { language, fresh } = {}) {
+  const request = await prepareRequest(text, language);
+  if (!request) return;
   await ensurePlayer();
-  await send('player', 'play', { text, provider, config, speed, wakeDelay });
+  await send('player', 'play', { ...request, fresh });
+}
+
+async function save(text) {
+  const request = await prepareRequest(text);
+  if (!request) return;
+  await ensurePlayer();
+  await send('player', 'save', { request });
 }
 
 const openSetup = () => chrome.runtime.openOptionsPage();
@@ -99,8 +118,9 @@ function showBadge({ status, error }) {
 listen('ui', { state: ({ state }) => showBadge(state) });
 
 listen('background', {
-  read: ({ text, language }) => read(text, language),
-  readTab: () => readTab(),
+  read: ({ text, ...options }) => read(text, options),
+  readTab: async () => read(await tabSelection()),
+  saveTab: async () => save(await tabSelection()),
   async prepare({ mode, language }) {
     await ensurePlayer();
     await send('player', 'prepare', { mode, language });

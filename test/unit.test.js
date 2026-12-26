@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileName } from '../src/lib/mp3.js';
 import { chunkText, MAX_CHUNK, splitPhonemes } from '../src/lib/text.js';
 import { loadSettings, normalizeBaseUrl, originPattern, voiceFor } from '../src/lib/settings.js';
 
@@ -57,4 +58,24 @@ test('settings saved by version 0.1.0 keep their voice', async () => {
   assert.equal(browser.mode, 'cpu');
   assert.equal(voiceFor(browser, 'b'), 'bf_emma');
   assert.equal(voiceFor(browser, 'z'), 'zf_xiaoxiao');
+});
+
+test('the single server voice of version 0.2.0 moves to its language', async () => {
+  const load = async (voice) => {
+    globalThis.chrome = { storage: { local: { get: async () => ({ kokoro: { baseUrl: 'http://host/v1', voice } }) } } };
+    const { kokoro } = await loadSettings();
+    delete globalThis.chrome;
+    return kokoro;
+  };
+  const chinese = await load('zm_yunxi');
+  assert.equal(chinese.language, 'z');
+  assert.equal(voiceFor(chinese, 'z'), 'zm_yunxi');
+  assert.equal(voiceFor(chinese, 'a'), 'af_heart');
+  assert.equal((await load(undefined)).language, 'a');
+});
+
+test('file names are safe', () => {
+  assert.equal(fileName('What is a/b: "test"?'), 'What is a b test.mp3');
+  assert.equal(fileName('你好，世界。'), '你好，世界。.mp3');
+  assert.equal(fileName('...'), 'Hearsay.mp3');
 });

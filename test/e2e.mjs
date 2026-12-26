@@ -1,13 +1,13 @@
 // Drives the built extension in Chromium. See "Develop" in the README.
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const { HEARSAY_SERVER, SCREENSHOTS } = process.env;
-const suite = process.argv[2] ?? 'fake'; // fake, server or kokoro; safe to run side by side
+const suite = process.argv[2] ?? 'fake'; // fake, features, server or kokoro; safe to run side by side
 const until = async (check, what, ms = 10_000) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -32,6 +32,7 @@ function tone(seconds) {
 // A fake speech server without CORS headers, plus a page to read from.
 const requests = [];
 let failing = false;
+let delay = 0;
 const server = http.createServer(async (req, res) => {
   if (req.url === '/page') {
     res.setHeader('Content-Type', 'text/html');
@@ -42,6 +43,7 @@ const server = http.createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
   requests.push({ url: req.url, auth: req.headers.authorization, ...JSON.parse(body) });
+  await new Promise((r) => setTimeout(r, delay));
   if (failing) {
     res.statusCode = 400;
     return res.end(JSON.stringify({ error: { message: 'Bad voice' } }));
@@ -86,7 +88,7 @@ try {
   await page.goto(`${base}/page`);
   const popup = await context.newPage();
   watchErrors(popup);
-  await popup.setViewportSize({ width: 320, height: 260 });
+  await popup.setViewportSize({ width: 320, height: 340 });
   await popup.goto(`${origin}/popup.html`);
   const state = () => worker.evaluate(async () => (await chrome.runtime.sendMessage({ target: 'player', type: 'state' }).catch(() => null))?.value);
   // Playwright's own click is slow in background tabs, which skews timings.
@@ -148,6 +150,7 @@ try {
       await press('stop');
       await until(async () => (await state()).status === 'idle', 'stop');
       failing = true;
+      await page.evaluate(() => document.body.append('Not read before.')); // else its audio is reused
       await clickMenu();
       await until(async () => /400\. Bad voice/.test(await popup.textContent('#now')), 'error text');
       assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), '!');
@@ -184,6 +187,110 @@ try {
       await press('toggle');
       await press('toggle');
       await until(async () => (await state()).status === 'idle', 'the end');
+    });
+  }
+
+  if (suite === 'features') {
+    const readText = (text) => worker.evaluate((text) => {
+      chrome.contextMenus.onClicked.dispatch({ selectionText: text }, { id: -1 });
+    }, text);
+    const lastVoice = async (text) => {
+      requests.length = 0;
+      await readText(text);
+      return (await until(() => requests[0], 'a request')).voice;
+    };
+
+    await step('a Kokoro server uses the voice saved for each language', async () => {
+      await options.check('[value=kokoro]');
+      await options.fill('#baseUrl', base);
+      assert.equal(await options.inputValue('#voice'), 'af_heart');
+      await options.fill('#voice', 'af_bella');
+      await options.selectOption('#language', 'z');
+      assert.equal(await options.inputValue('#voice'), 'zf_xiaoxiao');
+      await options.focus('#baseUrl');
+      await options.focus('#voice');
+      assert.equal(await options.inputValue('#voice'), '', 'empty, so that all voices are suggested');
+      assert.equal(await options.locator('#voices option').count(), 8);
+      await options.focus('#baseUrl');
+      assert.equal(await options.inputValue('#voice'), 'zf_xiaoxiao', 'unchanged after leaving');
+      await options.fill('#voice', 'zm_yunxi');
+      await shot(options, 'setup-kokoro');
+      await options.click('#save');
+      await status(/select text on any page/);
+      assert.equal(requests[0].voice, 'zm_yunxi');
+      assert.match(requests[0].input, /你好/);
+      requests.length = 0;
+      await options.click('#save');
+      await until(() => requests.length, 'testing again to use the server, not old audio');
+      assert.equal(await lastVoice('This is a perfectly ordinary English sentence about the weather today.'), 'af_bella');
+      assert.equal(await lastVoice('今天天气很好，我们一起去公园散步吧。'), 'zm_yunxi');
+      assert.equal(await lastVoice('これは日本語の文章です。今日は天気がいいですね。'), 'jf_alpha');
+      await options.uncheck('#matchLanguage');
+      await options.click('#save');
+      await status(/select text on any page/);
+      assert.equal(await lastVoice('This is a perfectly ordinary English sentence about the weather today.'), 'zm_yunxi');
+      await press('stop');
+    });
+
+    await step('scrolling over the speed slider changes and saves the speed', async () => {
+      await popup.bringToFront();
+      await popup.hover('#speed');
+      const speed = () => popup.inputValue('#speed');
+      await popup.mouse.wheel(0, -100);
+      await until(async () => (await speed()) === '1.1', 'faster');
+      await popup.mouse.wheel(0, 100);
+      await until(async () => (await speed()) === '1', 'normal');
+      await popup.mouse.wheel(0, 100);
+      await until(async () => (await speed()) === '0.9', 'slower');
+      await until(async () => (await worker.evaluate(() => chrome.storage.local.get('speed'))).speed === 0.9, 'saving');
+      assert.equal(await popup.textContent('#speed-value'), '0.9×');
+    });
+
+    await step('audio downloads as one MP3, reusing what was already generated', async () => {
+      const downloads = join(dir, 'downloads');
+      await mkdir(downloads);
+      const cdp = await context.newCDPSession(popup);
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+      const mp3s = async () => (await readdir(downloads)).filter((name) => name.endsWith('.mp3'));
+      requests.length = 0;
+      await clickMenu();
+      await until(async () => (await state())?.status === 'playing', 'playback');
+      await press('save');
+      await until(async () => /Saved to your downloads/.test(await popup.textContent('#save-note')), 'the note');
+      await shot(popup, 'popup-saved');
+      const [name] = await until(async () => ((await mp3s()).length ? mp3s() : null), 'the file');
+      assert.equal(name, 'Heading.mp3');
+      const file = (await readFile(join(downloads, name))).toString('base64');
+      const seconds = await popup.evaluate(async (data) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        return (await new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes.buffer)).duration;
+      }, file);
+      assert.ok(Math.abs(seconds - 2.4) < 0.2, `three clips of 0.8 s, got ${seconds}`);
+      await until(async () => (await state()).status === 'idle', 'the end');
+      assert.equal(requests.length, 3, 'each chunk was generated once');
+    });
+
+    await step('a download survives stopping, can be cancelled, and reports errors', async () => {
+      const text = (n) => Array.from({ length: n }, (_, i) => `Paragraph ${i}.`).join('\n');
+      const player = (type, request) => worker.evaluate(
+        ([type, request]) => chrome.runtime.sendMessage({ target: 'player', type, ...request }), [type, request]);
+      const config = { baseUrl: `${base}/v1`, model: 'm', voice: 'v' };
+      const request = { text: text(40), provider: 'custom', config };
+      delay = 50;
+      await player('play', { ...request, speed: 1, wakeDelay: 0 });
+      await player('save', {});
+      await player('stop', {});
+      await until(async () => (await state()).saveNote?.text === 'Saved to your downloads.', 'the save');
+      await player('save', { request: { ...request, text: text(60) } });
+      await until(async () => (await state()).saving?.done > 2, 'progress');
+      await shot(popup, 'popup-saving');
+      await press('save');
+      await until(async () => !(await state()).saving, 'cancelling');
+      assert.equal((await state()).saveNote, undefined);
+      failing = true;
+      await player('save', { request: { ...request, text: text(3) } });
+      await until(async () => /Could not save the audio.*Bad voice/.test(await popup.textContent('#save-note')), 'error');
+      failing = false;
     });
   }
 

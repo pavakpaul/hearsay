@@ -1,5 +1,6 @@
 // Runs in the offscreen document: turns text into audio and plays it.
 import { listen, send } from './lib/messages.js';
+import { createMp3, fileName } from './lib/mp3.js';
 import { chunkText } from './lib/text.js';
 import { closeOutput, openOutput, outputAwake } from './lib/wake.js';
 import * as kokoro from './engines/kokoro.js';
@@ -9,26 +10,85 @@ const LOOKAHEAD = 2; // chunks to synthesize ahead of the one playing
 const IDLE_MS = 10 * 60 * 1000; // then close, which frees the model's memory
 
 const audio = new Audio();
-let session; // { chunks, index, clips, abort, engine, config }
+let reading; // the latest text and its audio, kept so that it can be replayed or saved
+let session; // what is playing: the reading, plus { index, abort, speed, wakeDelay, paused }
+let saving; // { done, total, abort }
+let saveNote; // how the last save ended: { text, error }
 let state = { status: 'idle' };
 let idleTimer;
 let preparing = 0;
 
 function setState(next) {
-  state = next;
+  const { done, total } = saving ?? {};
+  state = { ...next, saving: saving && { done, total }, saveNote };
   send('ui', 'state', { state }).catch(() => {});
   clearTimeout(idleTimer);
-  if (['idle', 'error'].includes(state.status) && !preparing) idleTimer = setTimeout(() => window.close(), IDLE_MS);
+  if (['idle', 'error'].includes(state.status) && !preparing && !saving) idleTimer = setTimeout(() => window.close(), IDLE_MS);
 }
 
 function describe(status) {
   return { status, text: session.chunks[session.index], index: session.index, total: session.chunks.length };
 }
 
-function clip(current, index) {
-  current.clips[index] ??= current.engine.synthesize(current.chunks[index], current.config, current.abort.signal);
-  current.clips[index].catch(() => {}); // reported when its turn comes
-  return current.clips[index];
+function getReading({ text, provider, config }) {
+  const key = JSON.stringify([text, provider, config]);
+  if (reading?.key === key) return reading;
+  const chunks = chunkText(text);
+  if (!chunks.length) throw new Error('There is no text to read in the selection.');
+  reading = { key, chunks, clips: [], config, engine: provider === 'browser' ? kokoro : openai };
+  return reading;
+}
+
+// Starts making a chunk's audio, unless that has already been done.
+function startClip({ clips, chunks, engine, config }, index, signal) {
+  if (!clips[index]) {
+    const clip = engine.synthesize(chunks[index], config, signal);
+    clips[index] = clip;
+    clip.catch(() => {
+      if (clips[index] === clip) delete clips[index]; // allow a retry
+    });
+  }
+  return clips[index];
+}
+
+async function getClip(from, index, signal) {
+  for (;;) {
+    try {
+      return await startClip(from, index, signal);
+    } catch (error) {
+      // Playing and saving share clips, so the other one may have been stopped.
+      if (error.name !== 'AbortError' || signal.aborted) throw error;
+    }
+  }
+}
+
+async function save(from) {
+  saving?.abort.abort();
+  const job = { done: 0, total: from.chunks.length, abort: new AbortController() };
+  const { signal } = job.abort;
+  saving = job;
+  saveNote = undefined;
+  setState(state);
+  try {
+    const mp3 = createMp3();
+    for (let i = 0; i < job.total; i++) {
+      await mp3.add(await getClip(from, i, signal));
+      signal.throwIfAborted();
+      job.done++;
+      setState(state);
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(mp3.finish());
+    link.download = fileName(from.chunks[0]);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    saveNote = { text: 'Saved to your downloads.' };
+  } catch (error) {
+    if (!signal.aborted) saveNote = { text: `Could not save the audio. ${error.message}`, error: true };
+  }
+  if (saving !== job) return;
+  saving = undefined;
+  setState(state);
 }
 
 function stop(next = { status: 'idle' }) {
@@ -64,10 +124,11 @@ async function playFrom(index) {
   setState(describe(current.paused ? 'paused' : 'loading'));
   if (current.wakeDelay && !current.paused) openOutput(); // wakes while speech is generated
   try {
-    const blob = await clip(current, index);
+    const blob = await getClip(current, index, current.abort.signal);
     if (session !== current || current.index !== index) return;
-    for (let i = index + 1; i <= index + LOOKAHEAD && i < current.chunks.length; i++) clip(current, i);
-    delete current.clips[index - 2]; // keep one behind for the Back button
+    for (let i = index + 1; i <= index + LOOKAHEAD && i < current.chunks.length; i++) {
+      startClip(current, i, current.abort.signal);
+    }
     if (audio.src) URL.revokeObjectURL(audio.src);
     audio.src = URL.createObjectURL(blob);
     audio.defaultPlaybackRate = audio.playbackRate = current.speed;
@@ -91,13 +152,26 @@ kokoro.setProgressListener((progress) => {
 });
 
 listen('player', {
-  play({ text, provider, config, speed, wakeDelay }) {
+  play({ speed, wakeDelay, fresh, ...request }) {
+    if (fresh) reading = undefined;
+    saveNote = undefined;
     stop();
-    const chunks = chunkText(text);
-    if (!chunks.length) return setState({ status: 'error', error: 'There is no text to read in the selection.' });
-    const engine = provider === 'browser' ? kokoro : openai;
-    session = { chunks, index: 0, clips: [], abort: new AbortController(), engine, config, speed, wakeDelay, paused: false };
+    try {
+      session = { ...getReading(request), index: 0, abort: new AbortController(), speed, wakeDelay, paused: false };
+    } catch (error) {
+      return setState({ status: 'error', error: error.message });
+    }
     playFrom(0);
+  },
+  // Saves the given request, or else what is playing. Doesn't wait for the end.
+  save({ request }) {
+    const from = request ? getReading(request) : session;
+    if (from) save(from);
+  },
+  cancelSave() {
+    saving?.abort.abort();
+    saving = undefined;
+    setState(state);
   },
   toggle() {
     if (!session) return;

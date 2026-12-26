@@ -10,6 +10,7 @@ Hearsay's own source code is under the MIT License. The built extension also con
 | phonemizer.js | Apache-2.0 | https://github.com/xenova/phonemizer.js |
 | eSpeak NG, compiled into phonemizer.js and espeak-ng-emscripten | GPL-3.0-or-later | https://github.com/espeak-ng/espeak-ng |
 | espeak-ng-emscripten | GPL-3.0 | https://github.com/echogarden-project/espeak-ng-emscripten |
+| lamejs (MP3 encoder) | LGPL-3.0 | https://github.com/shijinyu/lamejs |
 | pinyin-pro | MIT | https://github.com/zh-lx/pinyin-pro |
 | kuromoji.js (sglkc's fork) | Apache-2.0 | https://github.com/sglkc/kuromoji.js |
 

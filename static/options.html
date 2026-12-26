@@ -30,9 +30,6 @@
         </select>
         <small id="gpu-note"></small>
       </label>
-      <label class="field"><span>Language</span><select id="language"></select></label>
-      <label class="field"><span>Voice</span><select id="browser-voice"></select></label>
-      <label class="check"><input type="checkbox" id="matchLanguage"><span>Switch language to match the text<small>Each language uses the voice you last saved for it.</small></span></label>
     </div>
 
     <div class="fields" id="server-fields" hidden>
@@ -44,11 +41,15 @@
         <small><span id="key-optional">Leave empty if the server doesn't need one. </span>Stored unencrypted in this browser profile.</small>
       </label>
       <label class="field"><span>Model</span><input id="model" type="text" spellcheck="false" autocomplete="off"></label>
-      <label class="field"><span>Voice</span>
-        <input id="voice" type="text" list="voices" spellcheck="false" autocomplete="off">
-        <datalist id="voices"></datalist>
-      </label>
     </div>
+
+    <label class="field" id="language-field"><span>Language</span><select id="language"></select></label>
+    <label class="field" id="browser-voice-field"><span>Voice</span><select id="browser-voice"></select></label>
+    <label class="field" id="voice-field"><span>Voice</span>
+      <input id="voice" type="text" list="voices" spellcheck="false" autocomplete="off">
+      <datalist id="voices"></datalist>
+    </label>
+    <label class="check" id="match-field"><input type="checkbox" id="matchLanguage"><span>Switch language to match the text<small>Each language uses the voice you last saved for it.</small></span></label>
 
     <label class="field"><span>Wake-up delay</span>
       <select id="wakeDelay">
