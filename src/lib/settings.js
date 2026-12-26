@@ -59,7 +59,8 @@ export const voiceFor = ({ voices }, language) => voices[language] ?? LANGUAGES[
 function isLocal(address) {
   const host = address.replace(/[/?#].*$/, '').replace(/^.*@/, '').replace(/:\d*$/, '');
   if (host.startsWith('[')) return /^\[(::1\]|f[cd]|fe80:)/i.test(host);
-  return !host.includes('.') || /^[\d.]+$|\.(local|lan|home|internal|arpa|localhost)$/i.test(host);
+  if (/^[\d.]+$/.test(host)) return /^(0|127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host);
+  return !host.includes('.') || /\.(local|lan|home|internal|arpa|localhost)$/i.test(host);
 }
 
 // Accepts what people paste (a web UI link, the full endpoint) and returns the

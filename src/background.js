@@ -1,8 +1,11 @@
 import { listen, send } from './lib/messages.js';
 import { ensurePlayer, hasAccess } from './lib/platform.js';
 import { isReadable, languageOf, LANGUAGES, latinPart, planLanguages } from './lib/languages.js';
-import { chunkText } from './lib/text.js';
+import { chunkText, MAX_TEXT } from './lib/text.js';
 import { loadSettings, originPattern, saveSettings, voiceFor } from './lib/settings.js';
+
+// The scripts that read selections have no business with the settings.
+chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   chrome.contextMenus.removeAll(() => {
@@ -23,21 +26,23 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 
 // Runs inside the page.
-function getSelectedText() {
+function getSelectedText(max) {
   const field = document.activeElement;
   if (/^(TEXTAREA|INPUT)$/.test(field?.tagName) && field.type !== 'password') {
     try {
       const text = field.value.slice(field.selectionStart, field.selectionEnd);
-      if (text) return text;
+      if (text) return text.slice(0, max);
     } catch {}
   }
-  return String(window.getSelection() ?? '');
+  return String(window.getSelection() ?? '').slice(0, max);
 }
 
 // Fails on pages that extensions can't touch, such as the browser's own.
 async function selectedText(target) {
   // Without injectImmediately, this waits until the page has loaded completely.
-  const results = await chrome.scripting.executeScript({ target, func: getSelectedText, injectImmediately: true });
+  const results = await chrome.scripting.executeScript({
+    target, func: getSelectedText, args: [MAX_TEXT + 1], injectImmediately: true,
+  });
   return results.map((r) => r.result).find((text) => text?.trim()) ?? '';
 }
 
@@ -64,6 +69,7 @@ async function planVoices(text, config, language) {
 
 // Returns what the player needs, or nothing if setup has to come first.
 async function prepareRequest(text, language) {
+  if (text.length > MAX_TEXT) throw new Error('That is too much text to read at once. Select a smaller part.');
   const settings = await loadSettings();
   const { provider, speed, wakeDelay } = settings;
   let config = settings[provider];

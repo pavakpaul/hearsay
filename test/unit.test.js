@@ -25,6 +25,12 @@ test('dates stay whole, and broken characters do no harm', () => {
   assert.ok(chunkText(`\uD800 ${'a'.repeat(400)}`).length > 1);
 });
 
+test('endless abbreviations do not take endless time', () => {
+  const start = performance.now();
+  chunkText('A. '.repeat(160_000));
+  assert.ok(performance.now() - start < 5000);
+});
+
 test('paragraphs stay separate, and unspeakable ones are dropped', () => {
   assert.deepEqual(chunkText('A heading\n\n * * * \nSome  body\ttext.'), ['A heading', 'Some body text.']);
   assert.deepEqual(chunkText(' \n--- '), []);
@@ -45,6 +51,11 @@ test('base URLs are normalized from whatever was pasted', () => {
     'api.example.com/openai/v1': 'https://api.example.com/openai/v1',
     '[2606:4700::1111]:8880': 'https://[2606:4700::1111]:8880/v1',
     '[::1]:8880': 'http://[::1]:8880/v1',
+    '0.0.0.0:8880': 'http://0.0.0.0:8880/v1',
+    '203.0.113.5:8880': 'https://203.0.113.5:8880/v1',
+    '172.32.0.1': 'https://172.32.0.1/v1',
+    '172.16.0.1': 'http://172.16.0.1/v1',
+    '127.0.0.1:8880': 'http://127.0.0.1:8880/v1',
     'nas.local:8880': 'http://nas.local:8880/v1',
     '192.168.0.2:8880/web': 'http://192.168.0.2:8880/v1',
     'https://api.example.com/v1/audio/speech': 'https://api.example.com/v1',

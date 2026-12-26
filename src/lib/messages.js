@@ -26,6 +26,8 @@ export function listen(target, handlers) {
   local[target] = handlers;
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || message?.target !== target) return false;
+    // Only from our own pages, not from scripts inside web pages.
+    if (sender.tab && !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
     const handler = handlers[message.type];
     if (!handler) return false;
     Promise.resolve()

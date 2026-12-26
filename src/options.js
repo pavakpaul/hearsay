@@ -13,7 +13,12 @@ const $ = (id) => document.getElementById(id);
 const provider = () => $('form').elements.provider.value;
 const settings = await loadSettings();
 let busy = false;
-let newKey = false; // whether the API key was typed since the last save
+// The server that each source's API key belongs to, unless it was just typed.
+const keyOrigins = {};
+for (const id of Object.keys(PROVIDERS)) {
+  if (settings[id].apiKey) keyOrigins[id] = originOf(settings[id].baseUrl);
+}
+let keyNote; // says that the key was cleared, until something is done about it
 let testing = false; // whether the player's state is about our test
 let serverVoices = []; // listed by the Kokoro server
 
@@ -88,8 +93,16 @@ function render() {
   for (const element of $('form').elements) element.disabled = busy;
 }
 
+function originOf(address) {
+  try {
+    return new URL(normalizeBaseUrl(address)).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 function showProvider() {
-  newKey = false;
+  keyNote = undefined;
   const id = provider();
   if (id !== 'browser') for (const field of FIELDS) $(field).value = settings[id][field];
   showVoices();
@@ -119,12 +132,18 @@ function keepEdits() {
 async function connect(id) {
   const config = settings[id];
   config.baseUrl = normalizeBaseUrl(config.baseUrl);
+  if (keyNote) {
+    const note = keyNote;
+    keyNote = undefined; // so that trying again goes on without a key
+    throw new Error(`${note} Enter a new one, or continue without.`);
+  }
   if (id === 'openai' && !config.apiKey) throw new Error('Enter your OpenAI API key.');
   $('baseUrl').value = config.baseUrl;
   const origins = [originPattern(config.baseUrl)];
   if (!(await requestAccess(origins))) {
     throw new Error(`Hearsay needs permission to contact ${new URL(config.baseUrl).host}.`);
   }
+  if (config.apiKey) keyOrigins[id] = new URL(config.baseUrl).origin;
   return config;
 }
 
@@ -146,7 +165,7 @@ async function run(task) {
 }
 
 $('form').oninput = (event) => {
-  if (event.target.id === 'apiKey') newKey = true;
+  if (event.target.id === 'apiKey') keyOrigins[provider()] = keyNote = undefined;
   if (event.target.name === 'provider') return showProvider();
   keepEdits();
   render();
@@ -163,6 +182,7 @@ $('form').onsubmit = (event) => {
       status(missingDownloads().length ? 'Downloading. This happens only once.' : 'Loading the model…');
       // Saved first: if this page is closed now, no text may go to the old server.
       await saveSettings({ provider: id, browser: settings.browser });
+      await send('player', 'leaveServer', {});
       await send('background', 'ensurePlayer');
       // Asks the player directly, as Chrome stops background work after 5 minutes.
       if (!(await send('player', 'prepare', { mode, language }))) throw new Error('The download was interrupted. Try again.');
@@ -174,8 +194,8 @@ $('form').onsubmit = (event) => {
       await connect(id);
     }
     await saveSettings({ provider: id, [id]: settings[id], wakeDelay: Number($('wakeDelay').value) });
+    await send('player', 'leaveServer', { baseUrl: settings[id].baseUrl });
     await keepAccess(id === 'browser' ? [] : [originPattern(settings[id].baseUrl)]);
-    newKey = false;
     testing = true;
     $('progress').hidden = true;
     status('Saved. Generating a test…');
@@ -210,24 +230,22 @@ listen('ui', {
   },
 });
 
-// A key is only for the server it was entered for.
-let host;
-const hostOf = (address) => {
-  try {
-    return new URL(normalizeBaseUrl(address)).hostname;
-  } catch {
-    return '';
-  }
-};
-$('baseUrl').onfocus = () => (host = hostOf($('baseUrl').value));
+// A key is only for the server it was used with. Another port is another server,
+// but moving from http to https is fine.
+function isKeyFor(origin) {
+  const keyOrigin = keyOrigins[provider()];
+  return !keyOrigin || origin === keyOrigin || origin === keyOrigin.replace(/^http:/, 'https:');
+}
+
 $('baseUrl').onchange = () => {
-  const previous = host;
-  host = hostOf($('baseUrl').value);
-  if (!previous || host === previous) return;
+  const origin = originOf($('baseUrl').value);
+  if (!origin) return;
   serverVoices = [];
-  if ($('apiKey').value && !newKey) {
+  if ($('apiKey').value && !isKeyFor(origin)) {
     $('apiKey').value = '';
-    status('The API key was cleared, because it belongs to the previous server.');
+    keyOrigins[provider()] = undefined;
+    keyNote = 'The API key was cleared, because it belongs to the previous server.';
+    status(keyNote);
   }
   keepEdits();
   showVoices();

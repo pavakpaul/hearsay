@@ -2,21 +2,48 @@
 
 const headers = ({ apiKey }) => (apiKey ? { Authorization: `Bearer ${apiKey}` } : {});
 
+const MAX_AUDIO = 50_000_000; // a section is under two minutes of speech
+const MAX_OTHER = 1_000_000;
+
+function explain(error, url) {
+  if (error.name === 'AbortError') return error;
+  if (error.name === 'TimeoutError') return new Error(`${new URL(url).host} took too long to answer.`);
+  return new Error(`Could not reach ${new URL(url).host}. Is the server running?`);
+}
+
+// Reads the answer, but no more than `max` bytes.
+async function readBody(response, max) {
+  if (!response.body) return new Blob();
+  const parts = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read().catch((error) => {
+      throw explain(error, response.url);
+    });
+    if (done) return new Blob(parts, { type: response.headers.get('Content-Type') ?? '' });
+    size += value.length;
+    if (size > max) {
+      reader.cancel().catch(() => {});
+      throw new Error('The server sent far more data than expected.');
+    }
+    parts.push(value);
+  }
+}
+
 async function request(url, options) {
   let response;
   try {
     response = await fetch(url, { credentials: 'omit', redirect: 'manual', ...options });
   } catch (error) {
-    if (error.name === 'AbortError') throw error;
-    if (error.name === 'TimeoutError') throw new Error(`${new URL(url).host} took too long to answer.`);
-    throw new Error(`Could not reach ${new URL(url).host}. Is the server running?`);
+    throw explain(error, url);
   }
   if (response.type === 'opaqueredirect') {
     // Following it could send the text somewhere the user didn't choose.
     throw new Error('The server redirects to another address. Enter that address instead.');
   }
   if (response.ok) return response;
-  const body = await response.text().catch(() => '');
+  const body = await readBody(response, MAX_OTHER).then((blob) => blob.text(), () => '');
   let detail = '';
   try {
     const json = JSON.parse(body);
@@ -37,7 +64,7 @@ export async function synthesize(text, config, signal) {
   if (/^(text\/|application\/json)/.test(response.headers.get('Content-Type'))) {
     throw new Error('The server did not answer with audio. Check its address.');
   }
-  const blob = await response.blob();
+  const blob = await readBody(response, MAX_AUDIO);
   if (!blob.size) throw new Error('The server returned no audio.');
   return blob;
 }
@@ -48,9 +75,13 @@ export async function listVoices(config) {
     headers: headers(config),
     signal: AbortSignal.timeout(10_000),
   });
-  const json = await response.json().catch(() => {
+  const body = await readBody(response, MAX_OTHER);
+  let json;
+  try {
+    json = JSON.parse(await body.text());
+  } catch {
     throw new Error('The server did not answer with a list of voices. Check its address.');
-  });
+  }
   const list = Array.isArray(json) ? json : json.voices ?? json.data ?? [];
   return list.map((v) => (typeof v === 'string' ? v : v.id ?? v.voice_id ?? v.name)).filter(Boolean);
 }

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import http from 'node:http';
 
 export const until = async (check, what, ms = 10_000) => {
@@ -45,6 +46,13 @@ const server = http.createServer(async (req, res) => {
     return res.end('<p>Please log in');
   }
   res.setHeader('Content-Type', 'audio/wav');
+  if (fake.answer === 'flood') {
+    const part = Buffer.alloc(1_000_000);
+    let sent = 0;
+    for (; !res.destroyed && sent < 200e6; sent += part.length) if (!res.write(part)) await Promise.race(['drain', 'close'].map((event) => once(res, event)));
+    fake.flooded = sent;
+    return res.end();
+  }
   if (fake.answer === 'noise') return res.end('not audio');
   res.end(tone(fake.seconds));
 });

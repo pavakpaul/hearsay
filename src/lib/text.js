@@ -1,5 +1,6 @@
 // Splits text into chunks that are quick to synthesize one at a time.
 
+export const MAX_TEXT = 500_000; // about 9 hours of speech
 export const MAX_CHUNK = 300; // Kokoro accepts about 510 phonemes per request.
 export const MAX_CHUNK_CJK = 90; // Chinese and Japanese characters stand for more sounds.
 
@@ -8,12 +9,13 @@ const NUMBERED = /(?:^|[\s(])(?:fig|no|vol|jan|feb|mar|apr|jun|jul|aug|sept?|oct
 
 function sentences(paragraph) {
   const out = [];
+  let end = ''; // of the last sentence
   for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(paragraph)) {
-    const end = out.at(-1)?.slice(-12) ?? '';
     const goesOn =
       (ABBREVIATION.test(end) && !/\p{Script=Han}/u.test(end + segment)) || (NUMBERED.test(end) && /^\d/.test(segment));
     if (goesOn) out[out.length - 1] += segment;
     else out.push(segment);
+    end = ((goesOn ? end : '') + segment).slice(-12);
   }
   return out.map((s) => s.trim()).filter(Boolean);
 }

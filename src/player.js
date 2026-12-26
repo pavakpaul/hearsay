@@ -79,7 +79,7 @@ async function getClip(from, index, signal) {
 
 async function save(from) {
   saving?.abort.abort();
-  const job = { done: 0, total: from.chunks.length, abort: new AbortController() };
+  const job = { from, done: 0, total: from.chunks.length, abort: new AbortController() };
   const { signal } = job.abort;
   saving = job;
   saveNote = undefined;
@@ -107,6 +107,12 @@ async function save(from) {
     if (!signal.aborted) saveNote = { text: `Could not save the audio. ${error.message}`, error: true };
   }
   if (saving !== job) return;
+  saving = undefined;
+  setState(state);
+}
+
+function cancelSave() {
+  saving?.abort.abort();
   saving = undefined;
   setState(state);
 }
@@ -239,10 +245,13 @@ listen('player', {
     const from = request ? getReading(request) : session;
     if (from) save(from);
   },
-  cancelSave() {
-    saving?.abort.abort();
-    saving = undefined;
-    setState(state);
+  cancelSave,
+  // Sends nothing more to servers other than the given one.
+  leaveServer({ baseUrl }) {
+    const isOther = (from) => from?.config.baseUrl && from.config.baseUrl !== baseUrl;
+    if (isOther(saving?.from)) cancelSave();
+    if (isOther(session)) stop();
+    if (isOther(reading)) reading = undefined;
   },
   toggle,
   skip: ({ by }) => skip(by),

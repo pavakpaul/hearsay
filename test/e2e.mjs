@@ -311,6 +311,31 @@ try {
       await options.fill('#baseUrl', `${base}/v1`);
       await options.locator('#baseUrl').blur();
       assert.equal(await options.inputValue('#apiKey'), 'secret', 'the same server');
+      const change = async (address) => {
+        await options.fill('#baseUrl', address);
+        await options.locator('#baseUrl').blur();
+      };
+      const key = () => options.inputValue('#apiKey');
+      await change('http://127.0.0.1:1/v1');
+      assert.equal(await key(), '', 'another port is another server');
+      await options.click('#save');
+      await status(/key was cleared.*continue without/);
+      await options.fill('#apiKey', 'typed');
+      await change(base);
+      assert.equal(await key(), 'typed', 'not used yet');
+      await options.click('#load-voices');
+      await status(/Found 2 voices/);
+      await change('http://127.0.0.1:1/v1');
+      assert.equal(await key(), '', 'used with the previous server');
+      await options.reload();
+      await until(() => options.isVisible('#form'), 'the settings');
+      await change('');
+      await options.check('[value=openai]');
+      await options.check('[value=custom]');
+      await change('http://127.0.0.1:1/v1');
+      assert.equal(await key(), '', 'also by way of an empty address and another source');
+      await options.reload();
+      await until(() => options.isVisible('#form'), 'the settings');
       await options.fill('#baseUrl', 'api.example.com');
       await options.locator('#baseUrl').blur();
       assert.equal(await options.inputValue('#apiKey'), '');
@@ -324,9 +349,25 @@ try {
       assert.equal(await options.inputValue('#apiKey'), 'secret', 'what was saved is still there');
     });
 
+    await step('scripts in web pages can reach neither the settings nor the player', async () => {
+      const result = await worker.evaluate(async (url) => {
+        const [tab] = await chrome.tabs.query({ url });
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: async () => [
+            await chrome.storage.local.get(null).then((all) => Object.keys(all).length, () => 'refused'),
+            await chrome.runtime.sendMessage({ target: 'player', type: 'state' }).then((reply) => reply ?? 'ignored', () => 'refused'),
+          ],
+        });
+        return result;
+      }, `${base}/page`.replace(/:\d+/, ''));
+      assert.equal(result[0], 'refused');
+      assert.match(String(result[1]), /ignored|refused/);
+    });
+
     await step('answers that are not audio are explained, and trying again works', async () => {
       for (const [answer, message] of [
-        ['page', /did not answer with audio/], ['redirect', /redirects to another address/], ['noise', /not audio that this browser/],
+        ['page', /did not answer with audio/], ['redirect', /redirects to another address/], ['noise', /not audio that this browser/], ['flood', /far more data than expected/],
       ]) {
         fake.answer = answer;
         await readText('The same text.');
@@ -337,6 +378,8 @@ try {
       await until(async () => (await state()).status === 'playing', 'playback');
       await until(async () => (await state()).status === 'idle', 'the end');
       assert.ok(!requests.some(({ url }) => url.includes('elsewhere')));
+      await until(() => fake.flooded, 'the flood to be cut off');
+      assert.ok(fake.flooded < 100e6, `${fake.flooded} bytes were taken`);
     });
 
     await step('an error waits until the popup is opened', async () => {
@@ -387,10 +430,32 @@ try {
       assert.equal(await badge(), '');
     });
 
+    await step('changing servers ends a download from the old one', async () => {
+      fake.delay = 300;
+      await worker.evaluate((text) => chrome.runtime.sendMessage({ target: 'player', type: 'save', request: {
+        text, provider: 'custom', config: { baseUrl: `${text.split(' ')[0]}/v1`, model: 'm', voice: 'v' },
+      } }), `${base} One.\nTwo.\nThree.\nFour.\nFive.\nSix.\nSeven.\nEight.`);
+      await until(async () => (await state()).saving, 'the download');
+      await options.evaluate(() => chrome.runtime.sendMessage({ target: 'player', type: 'leaveServer', baseUrl: 'http://other/v1' }));
+      assert.ok(!(await state()).saving);
+      const sent = requests.length;
+      await new Promise((r) => setTimeout(r, 1000));
+      assert.equal(requests.length, sent);
+      fake.delay = 0;
+    });
+
     await step('closing the settings during a download does not leave the old server in use', async () => {
       await options.check('[value=browser]');
       await options.selectOption('#mode', 'compact');
+      fake.seconds = 1;
+      await readText('One is read. Two is not sent. Three is not sent. Four is not sent. '.replaceAll('. ', '.\n').repeat(5));
+      await until(async () => (await state()).status === 'playing', 'playback from the old server');
+      await options.bringToFront();
       await options.click('#save');
+      await until(async () => (await state()).status !== 'playing', 'the old reading to stop');
+      const sent = requests.length;
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.equal(requests.length, sent, 'nothing more goes to the old server');
       assert.ok(await options.isDisabled('[value=custom]'), 'nothing can be changed meanwhile');
       await new Promise((r) => setTimeout(r, 300));
       await options.close();
