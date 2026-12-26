@@ -43,6 +43,9 @@ const server = http.createServer(async (req, res) => {
   res.end(tone(fake.seconds));
 });
 
+// Sections are requested side by side, so they can arrive in any order.
+export const requested = (field) => Object.fromEntries(requests.map((r) => [r.input, r[field]]));
+
 export async function startServer() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { base: `http://127.0.0.1:${server.address().port}`, fake, requests, server };
@@ -50,6 +53,12 @@ export async function startServer() {
 
 export async function step(name, run) {
   const start = Date.now();
-  await run();
+  try {
+    await run();
+  } catch (error) {
+    // Shown on the run's page on GitHub, where logs need signing in.
+    if (process.env.GITHUB_ACTIONS) console.log(`::error title=${name}::${error.message.replace(/\s+/g, ' ')}`);
+    throw error;
+  }
   console.log(`ok - ${name} (${((Date.now() - start) / 1000).toFixed(1)}s)`);
 }

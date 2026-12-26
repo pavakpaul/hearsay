@@ -3,16 +3,17 @@
 // Needs geckodriver on the PATH. FIREFOX and GECKODRIVER can name other binaries.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Builder } from 'selenium-webdriver';
 import firefox from 'selenium-webdriver/firefox.js';
-import { startServer, step, until } from './helpers.mjs';
+import { requested, startServer, step, until } from './helpers.mjs';
 
 const { FIREFOX, GECKODRIVER, HEARSAY_SERVER, SCREENSHOTS } = process.env;
 const [suite = 'fake', mode = 'compact', language = 'a'] = process.argv.slice(2);
 const { base, fake, requests, server } = await startServer();
+fake.seconds = 4; // without a sound card, Firefox ends clips about 2 s early
 
 const dir = await mkdtemp(join(tmpdir(), 'hearsay-'));
 await cp('dist-firefox', join(dir, 'ext'), { recursive: true });
@@ -91,7 +92,7 @@ try {
       await until(() => requests.length, 'a request');
       await until(async () => /Heading/.test(await text(tabs.popup, '#text .current')), 'the highlight');
       await until(async () => (await state()).status === 'idle', 'the end');
-      assert.equal(requests[0].input, 'Heading');
+      assert.ok('Heading' in requested('input'));
     });
 
     await step('mixed text switches voice, and the popup follows', async () => {
@@ -103,14 +104,16 @@ try {
       await until(async () => (await state()).status === 'paused', 'pause');
       await click(tabs.popup, '#toggle');
       await until(async () => (await state()).status === 'idle', 'the end');
-      assert.deepEqual(requests.map((r) => r.voice), ['af_heart', 'zf_xiaoxiao', 'af_heart']);
+      assert.deepEqual(requested('voice'), {
+        'An English paragraph.': 'af_heart', '今天天气很好。': 'zf_xiaoxiao', 'Back to English.': 'af_heart',
+      });
     });
 
     await step('audio downloads as an MP3', async () => {
       await message('background', 'read', { text: 'Save this. And this.' });
       await click(tabs.popup, '#save');
-      await until(async () => (await readdir(dir)).includes('Save this.mp3'), 'the file');
-      assert.ok((await readFile(join(dir, 'Save this.mp3'))).length > 10_000);
+      const size = async () => (await readFile(join(dir, 'Save this.mp3')).catch(() => '')).length;
+      await until(async () => (await size()) > 10_000, 'the file');
     });
 
     await step('the background page survives a section longer than its idle limit', async () => {
@@ -121,7 +124,6 @@ try {
       await new Promise((r) => setTimeout(r, 17_000)); // no messages meanwhile
       assert.equal((await state()).status, 'playing');
       await until(async () => (await state()).status === 'idle', 'the end');
-      // Without a sound card, Firefox ends clips about 2 s early. With one, it doesn't.
       assert.ok(Date.now() - start > 17_500);
     });
   }

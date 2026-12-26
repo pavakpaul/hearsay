@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { startServer, step, until } from './helpers.mjs';
+import { requested, startServer, step, until } from './helpers.mjs';
 
 const { HEARSAY_SERVER, SCREENSHOTS } = process.env;
 const suite = process.argv[2] ?? 'fake'; // fake, features, server or kokoro; safe to run side by side
@@ -91,7 +91,8 @@ try {
       assert.equal((await state()).index, paused.index + 1);
       await press('toggle');
       await until(async () => (await state()).status === 'idle', 'the end');
-      assert.deepEqual(requests.map((r) => r.input), ['Heading', 'First sentence. Second sentence.', 'Another paragraph.']);
+      assert.deepEqual(Object.keys(requested('input')).sort(), ['Another paragraph.', 'First sentence. Second sentence.', 'Heading']);
+    assert.equal(requests.length, 3);
     });
 
     await step('stop ends playback, and server errors are shown', async () => {
@@ -147,7 +148,8 @@ try {
     const lastVoice = async (text) => {
       requests.length = 0;
       await readText(text);
-      return (await until(() => requests[0], 'a request')).voice;
+      // Requests of the previous reading may still come in.
+      return (await until(() => requests.find((r) => text.startsWith(r.input)), 'a request')).voice;
     };
 
     await step('a Kokoro server uses the voice saved for each language', async () => {
@@ -168,7 +170,7 @@ try {
       await options.click('#save');
       await status(/select text on any page/);
       assert.equal(requests[0].voice, 'zm_yunxi');
-      assert.match(requests[0].input, /你好/);
+      assert.ok('你好！' in requested('input'));
       requests.length = 0;
       await options.click('#save');
       await until(() => requests.length, 'testing again to use the server, not old audio');
@@ -178,8 +180,9 @@ try {
       assert.equal(await lastVoice('你好'), 'zm_yunxi', 'short text');
       requests.length = 0;
       await readText('An English paragraph.\n今天天气很好。\nBack to English.');
-      await until(() => requests.length === 3, 'three sections');
-      assert.deepEqual(requests.map((r) => r.voice), ['af_bella', 'zm_yunxi', 'af_bella']);
+      const expected = { 'An English paragraph.': 'af_bella', '今天天气很好。': 'zm_yunxi', 'Back to English.': 'af_bella' };
+      await until(() => Object.keys(expected).every((text) => text in requested('voice')), 'three sections');
+      for (const [text, voice] of Object.entries(expected)) assert.equal(requested('voice')[text], voice);
       await options.uncheck('#matchLanguage');
       await options.click('#save');
       await status(/select text on any page/);
@@ -236,7 +239,7 @@ try {
       await press('save');
       await until(async () => /Saved to your downloads/.test(await popup.textContent('#source')), 'the note');
       await shot(popup, 'popup-saved');
-      const [name] = await until(async () => ((await mp3s()).length ? mp3s() : null), 'the file');
+      const [name] = await until(async () => ((await mp3s()).length && (await readFile(join(downloads, (await mp3s())[0]))).length ? mp3s() : null), 'the file');
       assert.equal(name, 'Heading.mp3');
       const file = (await readFile(join(downloads, name))).toString('base64');
       const seconds = await popup.evaluate(async (data) => {
