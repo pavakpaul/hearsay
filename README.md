@@ -13,7 +13,7 @@ You choose where the voice comes from:
 
 Kokoro speaks English, Chinese, French, Hindi, Italian, Japanese, Portuguese and Spanish. Hearsay can switch language to match the text, with a voice of your choice for each.
 
-The toolbar button shows the selected text and has pause, skip, stop and speed controls, and can download the speech as an MP3 file. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
+The toolbar button shows the selected text and has pause, skip, stop and speed controls, and can download the speech as an MP3 file. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses. Media keys and headset buttons work too.
 
 If your DAC or wireless speakers cut off the first word, set a **Wake-up delay** in the settings.
 
@@ -33,7 +33,7 @@ Download the zip for your browser from the [latest release](https://github.com/p
 
 **Brave, Chrome or Edge:** unzip `hearsay-chrome.zip` into a folder you'll keep. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick that folder. To update, replace the files in it and click **Reload** there.
 
-**Firefox** 140 or later: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `hearsay-firefox.zip`. It stays until Firefox restarts.
+**Firefox** 140 or later: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `hearsay-firefox.zip`. Firefox removes it when it restarts. Load it again then; your settings and the downloaded model are kept.
 
 **Graphics card in Firefox:** some versions, such as Firefox on Linux, have WebGPU turned off. To use the graphics card, open `about:config` and set `dom.webgpu.enabled` to `true`. Then reload Hearsay's settings and choose **Full, on the graphics card**.
 

@@ -177,6 +177,7 @@ $('form').onsubmit = (event) => {
     await keepAccess(id === 'browser' ? [] : [originPattern(settings[id].baseUrl)]);
     newKey = false;
     testing = true;
+    $('progress').hidden = true;
     status('Saved. Generating a test…');
     const language = hasLanguages(id) ? settings[id].language : 'a';
     await send('background', 'read', { text: LANGUAGES[language].sample, language, fresh: true });
@@ -202,7 +203,7 @@ listen('ui', {
     if (state.status === 'error') status(state.error, true);
   },
   progress({ done, total }) {
-    if (!busy) return;
+    if (!busy || testing) return; // more workers may be starting for the test
     $('progress').hidden = false;
     $('progress').value = done / total;
     if (done >= total) status('Starting the model…');

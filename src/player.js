@@ -27,6 +27,7 @@ function setState(next) {
   const { done, total } = saving ?? {};
   state = { ...next, saving: saving && { done, total }, saveNote };
   send('ui', 'state', { state }).catch(() => {});
+  navigator.mediaSession.playbackState = { loading: 'playing', playing: 'playing', paused: 'paused' }[state.status] ?? 'none';
   clearTimeout(idleTimer);
   if (['idle', 'error'].includes(state.status) && !preparing && !saving) idleTimer = setTimeout(releasePlayer, IDLE_MS);
 }
@@ -110,13 +111,17 @@ async function save(from) {
   setState(state);
 }
 
-function stop(next = { status: 'idle' }) {
+function endSession() {
   session?.abort.abort();
   session = undefined;
   closeOutput();
   audio.pause();
   if (audio.src) URL.revokeObjectURL(audio.src);
   audio.removeAttribute('src');
+}
+
+function stop(next = { status: 'idle' }) {
+  endSession();
   setState(next);
 }
 
@@ -182,11 +187,46 @@ kokoro.setProgressListener((progress) => {
   send('ui', 'progress', progress).catch(() => {});
 });
 
+function toggle() {
+  if (!session) return;
+  session.paused = !session.paused;
+  if (session.paused) {
+    audio.pause();
+    closeOutput(); // let the device sleep during a long pause
+    setState(describe('paused'));
+  } else if (audio.src && !audio.ended) {
+    const current = session;
+    setState(describe('loading'));
+    startAudio(current).catch((error) => fail(current, error));
+  } else playFrom(session.index);
+}
+
+function skip(by) {
+  if (!session) return;
+  const index = Math.max(0, session.index + by);
+  if (index >= session.chunks.length) return stop();
+  audio.pause();
+  if (audio.src) URL.revokeObjectURL(audio.src);
+  audio.removeAttribute('src'); // so that resuming can't replay the old chunk
+  playFrom(index);
+}
+
+// Media keys and headset buttons.
+const mediaKeys = {
+  play: () => session?.paused && toggle(),
+  pause: () => session && !session.paused && toggle(),
+  stop: () => stop(),
+  previoustrack: () => skip(-1),
+  nexttrack: () => skip(1),
+};
+for (const [key, handler] of Object.entries(mediaKeys)) navigator.mediaSession.setActionHandler(key, handler);
+navigator.mediaSession.metadata = new MediaMetadata({ title: 'Hearsay' }); // not the text, which others may see
+
 listen('player', {
   play({ speed, wakeDelay, fresh, ...request }) {
     if (fresh) reading = undefined;
     saveNote = undefined;
-    stop();
+    endSession();
     try {
       session = { ...getReading(request), index: 0, abort: new AbortController(), speed, wakeDelay, paused: false };
     } catch (error) {
@@ -204,28 +244,8 @@ listen('player', {
     saving = undefined;
     setState(state);
   },
-  toggle() {
-    if (!session) return;
-    session.paused = !session.paused;
-    if (session.paused) {
-      audio.pause();
-      closeOutput(); // let the device sleep during a long pause
-      setState(describe('paused'));
-    } else if (audio.src && !audio.ended) {
-      const current = session;
-      setState(describe('loading'));
-      startAudio(current).catch((error) => fail(current, error));
-    } else playFrom(session.index);
-  },
-  skip({ by }) {
-    if (!session) return;
-    const index = Math.max(0, session.index + by);
-    if (index >= session.chunks.length) return stop();
-    audio.pause();
-    if (audio.src) URL.revokeObjectURL(audio.src);
-    audio.removeAttribute('src'); // so that resuming can't replay the old chunk
-    playFrom(index);
-  },
+  toggle,
+  skip: ({ by }) => skip(by),
   stop: () => stop(),
   speed({ speed }) {
     if (session) session.speed = speed;
