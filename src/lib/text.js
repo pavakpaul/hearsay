@@ -35,18 +35,21 @@ const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 
 // Returns [{ text, language, startsParagraph }]. `languageOf` names a sentence's
 // language, if it has one; a chunk never mixes languages.
-export function chunkText(text, languageOf = () => undefined) {
+// `short` makes chunks of about one sentence, for engines that work on several.
+export function chunkText(text, languageOf = () => undefined, short = false) {
   const chunks = [];
   let language;
   for (const raw of text.split(/\n+/)) {
     const paragraph = raw.replace(/[\s\u200B\u00AD]+/g, (m) => (/\s/.test(m) ? ' ' : '')).trim();
     if (!/[\p{L}\p{N}]/u.test(paragraph)) continue; // nothing speakable
-    const max = (paragraph.match(CJK)?.length ?? 0) > paragraph.length / 4 ? MAX_CHUNK_CJK : MAX_CHUNK;
+    const limit = (paragraph.match(CJK)?.length ?? 0) > paragraph.length / 4 ? MAX_CHUNK_CJK : MAX_CHUNK;
+    const max = short ? limit / 2 : limit; // for one sentence
+    const joined = short ? limit / 4 : limit; // for several
     let current;
     for (const piece of sentences(paragraph).flatMap((s) => splitLong(s, max))) {
       const own = languageOf(piece) ?? language;
       // The very first chunk is a single sentence so that speech starts sooner.
-      const fits = current && chunks.length > 1 && own === language && current.text.length + piece.length < max;
+      const fits = current && chunks.length > 1 && own === language && current.text.length + piece.length < joined;
       if (fits) current.text += ` ${piece}`;
       else chunks.push((current = { text: piece, language: own, startsParagraph: !current }));
       language = own;

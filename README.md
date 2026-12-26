@@ -24,9 +24,11 @@ npm install
 npm run build
 ```
 
-In Brave, Chrome or Edge, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `dist` folder.
+**Brave, Chrome or Edge:** open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `dist` folder.
 
-Firefox is planned but not supported yet.
+**Firefox** 140 or later: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `dist-firefox/manifest.json`. It stays until Firefox restarts.
+
+In Firefox, in-browser Kokoro takes longer to start and uses more memory (up to about 2.5 GB, or 1 GB with the compact model). Firefox gives extensions one processor thread at a time, so Hearsay runs several copies of the model to keep up.
 
 ## Develop
 
@@ -35,7 +37,8 @@ npm run watch      # rebuild when files in src change
 npm test           # unit tests
 npx playwright install chromium
 npm run test:e2e   # the built extension in Chromium, against a fake server
-npm run package    # hearsay.zip for the store
+npm run package    # hearsay-chrome.zip and hearsay-firefox.zip for the stores
+node test/firefox.mjs   # the built extension in Firefox; needs Firefox and geckodriver
 ```
 
 To also test a real server, run `HEARSAY_SERVER=http://host:port node test/e2e.mjs server`. To test the in-browser model, run `node test/e2e.mjs kokoro compact`, which downloads 92 MB, or `cpu` instead of `compact` for the full model. Add a language key from `src/lib/languages.js`, such as `z` for Chinese, to test that language.

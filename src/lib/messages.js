@@ -1,6 +1,15 @@
 // Every message names its receiver, because runtime messages reach all pages.
+// They don't reach the page that sends them, though, and in Firefox the player
+// and the background script share one, so receivers there are called directly.
+
+const local = {};
 
 export async function send(target, type, data = {}) {
+  const handler = local[target]?.[type];
+  if (handler) {
+    const value = await handler(data);
+    if (target !== 'ui') return value; // "ui" is everyone who shows the state
+  }
   let reply;
   try {
     reply = await chrome.runtime.sendMessage({ target, type, ...data });
@@ -14,6 +23,7 @@ export async function send(target, type, data = {}) {
 }
 
 export function listen(target, handlers) {
+  local[target] = handlers;
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || message?.target !== target) return false;
     const handler = handlers[message.type];

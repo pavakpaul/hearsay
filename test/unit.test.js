@@ -81,3 +81,10 @@ test('file names are safe', () => {
   assert.equal(fileName('你好，世界。'), '你好，世界。.mp3');
   assert.equal(fileName('...'), 'Hearsay.mp3');
 });
+
+test('short chunks hold about one sentence', () => {
+  const sentence = 'Browsers can now run small neural networks on their own computers.';
+  const chunks = chunk(`${sentence} ${sentence} Yes. No. Maybe.`, undefined, true).map((c) => c.text);
+  assert.deepEqual(chunks, [sentence, `${sentence} Yes.`, 'No. Maybe.']);
+  assert.ok(chunk('word '.repeat(200), undefined, true).every((c) => c.text.length <= 150));
+});

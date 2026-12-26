@@ -1,6 +1,6 @@
 {
   "name": "hearsay",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "watch": "node build.mjs --watch",
     "test": "node --test test/*.test.js",
     "test:e2e": "npm run build && node test/e2e.mjs fake && node test/e2e.mjs features",
-    "package": "npm run build && cd dist && zip -qr ../hearsay.zip ."
+    "package": "npm run build && rm -f hearsay-*.zip && (cd dist && zip -qr ../hearsay-chrome.zip .) && (cd dist-firefox && zip -qr ../hearsay-firefox.zip .)"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
@@ -23,7 +23,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "playwright": "^1.66.1"
+    "playwright": "^1.66.1",
+    "selenium-webdriver": "^4.55.0"
   },
   "overrides": {
     "sharp": "0.35.6",

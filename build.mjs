@@ -18,14 +18,23 @@ const noRemoteCode = {
   },
 };
 
-await rm('dist', { recursive: true, force: true });
-await mkdir('dist/ort', { recursive: true });
-await cp('static', 'dist', { recursive: true });
-await cp('LICENSE', 'dist/LICENSE');
-await cp('THIRD_PARTY_NOTICES.md', 'dist/THIRD_PARTY_NOTICES.md');
-for (const ext of ['mjs', 'wasm']) {
-  const file = `ort-wasm-simd-threaded.jsep.${ext}`;
-  await cp(`${TRANSFORMERS}/${file}`, `dist/ort/${file}`);
+const targets = { chrome: 'dist', firefox: 'dist-firefox' };
+
+// The manifest in static/ is Chrome's.
+function firefoxManifest({ minimum_chrome_version, cross_origin_embedder_policy, cross_origin_opener_policy, ...manifest }) {
+  return {
+    ...manifest,
+    action: { ...manifest.action, default_area: 'navbar' },
+    background: { scripts: ['background-firefox.js'], type: 'module' },
+    permissions: manifest.permissions.filter((name) => name !== 'offscreen'),
+    browser_specific_settings: {
+      gecko: {
+        id: 'hearsay@pavakpaul.github.io',
+        strict_min_version: '140.0',
+        data_collection_permissions: { required: ['none'], optional: ['websiteContent'] },
+      },
+    },
+  };
 }
 
 // eSpeak NG comes with data for over 100 languages in one 24 MB file. Keep only
@@ -48,7 +57,6 @@ espeakLoader = espeakLoader.replace(/loadPackage\(\{files:\[(.*?)\],remote_packa
   return `loadPackage({files:[${files}],remote_package_size:${size}`;
 });
 if (kept.length !== 18) throw new Error(`Expected 18 eSpeak files, found ${kept.length}`);
-await writeFile('dist/espeak-ng.data', Buffer.concat(kept));
 
 const trimmedEspeak = {
   name: 'trimmed-espeak',
@@ -60,17 +68,42 @@ const trimmedEspeak = {
   },
 };
 
-const options = {
-  entryPoints: ['background', 'player', 'kokoro-worker', 'popup', 'options'].map((n) => `src/${n}.js`),
-  outdir: 'dist',
-  bundle: true,
-  format: 'esm',
-  target: 'chrome120',
-  legalComments: 'eof',
-  logLevel: 'info',
-  logOverride: { 'empty-import-meta': 'silent' },
-  plugins: [noRemoteCode, trimmedEspeak],
-};
+for (const [browser, outdir] of Object.entries(targets)) {
+  const firefox = browser === 'firefox';
+  await rm(outdir, { recursive: true, force: true });
+  await mkdir(`${outdir}/ort`, { recursive: true });
+  await cp('static', outdir, { recursive: true });
+  await cp('LICENSE', `${outdir}/LICENSE`);
+  await cp('THIRD_PARTY_NOTICES.md', `${outdir}/THIRD_PARTY_NOTICES.md`);
+  for (const ext of ['mjs', 'wasm']) {
+    const file = `ort-wasm-simd-threaded.jsep.${ext}`;
+    await cp(`${TRANSFORMERS}/${file}`, `${outdir}/ort/${file}`);
+  }
+  await writeFile(`${outdir}/espeak-ng.data`, Buffer.concat(kept));
+  if (firefox) {
+    const manifest = JSON.parse(await readFile('static/manifest.json', 'utf8'));
+    await writeFile(`${outdir}/manifest.json`, JSON.stringify(firefoxManifest(manifest), null, 2));
+    await rm(`${outdir}/player.html`);
+  }
 
-if (watch) await (await esbuild.context(options)).watch();
-else await esbuild.build(options);
+  const options = {
+    entryPoints: [...(firefox ? ['background-firefox'] : ['background', 'player']), 'kokoro-worker', 'popup', 'options'].map(
+      (name) => `src/${name}.js`,
+    ),
+    outdir,
+    bundle: true,
+    format: 'esm',
+    target: firefox ? 'firefox140' : 'chrome120',
+    define: { __FIREFOX__: String(firefox) },
+    // Mozilla rejects files over 5 MB. Names are kept, so the code stays readable.
+    minifyWhitespace: true,
+    minifySyntax: true,
+    legalComments: 'eof',
+    logLevel: 'warning',
+    logOverride: { 'empty-import-meta': 'silent' },
+    plugins: [noRemoteCode, trimmedEspeak],
+  };
+  if (watch) await (await esbuild.context(options)).watch();
+  else await esbuild.build(options);
+  console.log(`Built ${outdir} for ${browser}`);
+}

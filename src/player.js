@@ -2,12 +2,16 @@
 import { listen, send } from './lib/messages.js';
 import { languageOf } from './lib/languages.js';
 import { createMp3, fileName } from './lib/mp3.js';
+import { releasePlayer } from './lib/platform.js';
 import { chunkText } from './lib/text.js';
 import { closeOutput, openOutput, outputAwake } from './lib/wake.js';
 import * as kokoro from './engines/kokoro.js';
 import * as openai from './engines/openai.js';
 
-const LOOKAHEAD = 2; // chunks to synthesize ahead of the one playing
+// Where Kokoro needs several workers to keep up, short chunks spread the work
+// and a longer lead absorbs the slower ones.
+const workerCount = ({ engine, config }) => engine.workersFor?.(config) ?? 1;
+const lookahead = (from) => workerCount(from) * 2;
 const IDLE_MS = 10 * 60 * 1000; // then close, which frees the model's memory
 
 const audio = new Audio();
@@ -24,7 +28,7 @@ function setState(next) {
   state = { ...next, saving: saving && { done, total }, saveNote };
   send('ui', 'state', { state }).catch(() => {});
   clearTimeout(idleTimer);
-  if (['idle', 'error'].includes(state.status) && !preparing && !saving) idleTimer = setTimeout(() => window.close(), IDLE_MS);
+  if (['idle', 'error'].includes(state.status) && !preparing && !saving) idleTimer = setTimeout(releasePlayer, IDLE_MS);
 }
 
 function describe(status) {
@@ -34,9 +38,11 @@ function describe(status) {
 function getReading({ text, provider, config }) {
   const key = JSON.stringify([text, provider, config]);
   if (reading?.key === key) return reading;
-  const chunks = chunkText(text, (part) => config.plan && languageOf(part, config.plan));
+  const engine = provider === 'browser' ? kokoro : openai;
+  const languageOfPart = (part) => config.plan && languageOf(part, config.plan);
+  const chunks = chunkText(text, languageOfPart, workerCount({ engine, config }) > 1);
   if (!chunks.length) throw new Error('There is no text to read in the selection.');
-  reading = { id: Date.now(), key, chunks, clips: [], config, engine: provider === 'browser' ? kokoro : openai };
+  reading = { id: Date.now(), key, chunks, clips: [], config, engine };
   return reading;
 }
 
@@ -75,6 +81,7 @@ async function save(from) {
   try {
     const mp3 = createMp3();
     for (let i = 0; i < job.total; i++) {
+      for (let next = i + 1; next < Math.min(i + workerCount(from), job.total); next++) startClip(from, next, signal);
       await mp3.add(await getClip(from, i, signal));
       signal.throwIfAborted();
       job.done++;
@@ -127,11 +134,13 @@ async function playFrom(index) {
   setState(describe(current.paused ? 'paused' : 'loading'));
   if (current.wakeDelay && !current.paused) openOutput(); // wakes while speech is generated
   try {
-    const blob = await getClip(current, index, current.abort.signal);
-    if (session !== current || current.index !== index) return;
-    for (let i = index + 1; i <= index + LOOKAHEAD && i < current.chunks.length; i++) {
-      startClip(current, i, current.abort.signal);
+    const { signal } = current.abort;
+    const clip = getClip(current, index, signal);
+    for (let i = index + 1; i <= index + lookahead(current) && i < current.chunks.length; i++) {
+      startClip(current, i, signal);
     }
+    const blob = await clip;
+    if (session !== current || current.index !== index) return;
     if (audio.src) URL.revokeObjectURL(audio.src);
     audio.src = URL.createObjectURL(blob);
     audio.defaultPlaybackRate = audio.playbackRate = current.speed;

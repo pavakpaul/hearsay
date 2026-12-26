@@ -105,9 +105,7 @@ const openSetup = () => chrome.runtime.openOptionsPage();
 
 function report(promise) {
   promise.catch((error) => {
-    const state = { status: 'error', error: error.message };
-    showBadge(state);
-    send('ui', 'state', { state }).catch(() => {});
+    send('ui', 'state', { state: { status: 'error', error: error.message } }).catch(() => {});
   });
 }
 

@@ -1,6 +1,7 @@
 import { listVoices } from './engines/openai.js';
 import { LANGUAGES, voiceName } from './lib/languages.js';
 import { listen, send } from './lib/messages.js';
+import { requestAccess } from './lib/platform.js';
 import {
   KOKORO_MODES, loadSettings, normalizeBaseUrl, originPattern, PROVIDERS, saveSettings, voiceFor,
 } from './lib/settings.js';
@@ -116,7 +117,7 @@ async function connect(id) {
   config.baseUrl = normalizeBaseUrl(config.baseUrl);
   $('baseUrl').value = config.baseUrl;
   const origins = [originPattern(config.baseUrl)];
-  if (!(await chrome.permissions.request({ origins }))) {
+  if (!(await requestAccess(origins))) {
     throw new Error(`Hearsay needs permission to contact ${new URL(config.baseUrl).host}.`);
   }
   return config;
@@ -201,6 +202,6 @@ $('mode').options[0].disabled = !gpu;
 $('mode').value = settings.browser.mode || (gpu ? 'gpu' : 'cpu');
 $('gpu-note').textContent = gpu
   ? 'The graphics card is usually fastest. If it sounds wrong or fails, use the processor.'
-  : 'No supported graphics card was found. The full model is about twice as fast as the compact one.';
+  : 'No supported graphics card was found. The full model is faster than the compact one.';
 settings.browser.mode = $('mode').value;
 showProvider();
