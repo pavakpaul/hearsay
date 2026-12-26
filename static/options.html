@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Hearsay settings</title>
+<link rel="stylesheet" href="ui.css">
+<body>
+<main class="setup">
+  <header>
+    <h1>Hearsay</h1>
+    <p>Select text on any page, right-click, and choose <strong>Read aloud</strong>. First, choose where the voice comes from.</p>
+  </header>
+  <form id="form">
+    <fieldset>
+      <legend>Voice source</legend>
+      <div class="sources">
+        <label><input type="radio" name="provider" value="browser"><span><strong>In this browser</strong><span class="muted">Kokoro runs on this computer. Your text stays here. English only.</span></span></label>
+        <label><input type="radio" name="provider" value="kokoro"><span><strong>Kokoro server</strong><span class="muted">Your own Kokoro-FastAPI, on this computer or your network.</span></span></label>
+        <label><input type="radio" name="provider" value="openai"><span><strong>OpenAI</strong><span class="muted">Cloud voices. Needs an API key, and OpenAI charges for use.</span></span></label>
+        <label><input type="radio" name="provider" value="custom"><span><strong>Other server</strong><span class="muted">Any service compatible with the OpenAI speech API.</span></span></label>
+      </div>
+    </fieldset>
+
+    <div class="fields" id="browser-fields" hidden>
+      <label class="field"><span>Model</span>
+        <select id="mode">
+          <option value="gpu">Full, on the graphics card (326 MB)</option>
+          <option value="cpu">Full, on the processor (326 MB)</option>
+          <option value="compact">Compact, on the processor (92 MB, slower)</option>
+        </select>
+        <small id="gpu-note"></small>
+      </label>
+      <label class="field"><span>Voice</span><select id="browser-voice"></select></label>
+    </div>
+
+    <div class="fields" id="server-fields" hidden>
+      <label class="field"><span>Server address</span>
+        <input id="baseUrl" type="text" inputmode="url" spellcheck="false" autocomplete="off" placeholder="http://localhost:8880">
+      </label>
+      <label class="field"><span>API key</span>
+        <input id="apiKey" type="password" autocomplete="off">
+        <small><span id="key-optional">Leave empty if the server doesn't need one. </span>Stored unencrypted in this browser profile.</small>
+      </label>
+      <label class="field"><span>Model</span><input id="model" type="text" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span>Voice</span>
+        <input id="voice" type="text" list="voices" spellcheck="false" autocomplete="off">
+        <datalist id="voices"></datalist>
+      </label>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="save">Save and test</button>
+      <button type="button" id="load-voices">Load voices</button>
+    </div>
+    <progress id="progress" max="1" hidden></progress>
+    <p id="status" role="status"></p>
+  </form>
+  <p class="muted"><kbd>Alt+Shift+R</kbd> reads the selection and <kbd>Alt+Shift+P</kbd> pauses. You can change these on your browser's extension shortcuts page.</p>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

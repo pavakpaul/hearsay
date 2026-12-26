@@ -1,0 +1,49 @@
+# Hearsay
+
+A browser extension that reads selected text aloud with natural voices. Select text, right-click, and choose **Read aloud**.
+
+You choose where the voice comes from:
+
+- **In this browser** (default): [Kokoro](https://github.com/hexgrad/kokoro) runs on your computer. It uses the graphics card if it can and the processor otherwise. It needs one 326 MB download, or 92 MB for a compact version that runs slower. English only.
+- **Kokoro server:** your own [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), on your computer or network.
+- **OpenAI**, with your API key.
+- **Other server:** anything compatible with the OpenAI `/v1/audio/speech` API.
+
+The toolbar button has pause, skip, stop and speed controls. `Alt+Shift+R` reads the selection and `Alt+Shift+P` pauses.
+
+## Install from source
+
+Needs Node.js 20 or later.
+
+```sh
+npm install
+npm run build
+```
+
+In Brave, Chrome or Edge, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `dist` folder.
+
+Firefox is planned but not supported yet.
+
+## Develop
+
+```sh
+npm run watch      # rebuild when files in src change
+npm test           # unit tests
+npx playwright install chromium
+npm run test:e2e   # the built extension in Chromium, against a fake server
+npm run package    # hearsay.zip for the store
+```
+
+To also test a real server, run `HEARSAY_SERVER=http://host:port node test/e2e.mjs server`. To test the in-browser model, run `node test/e2e.mjs kokoro compact`, which downloads 92 MB, or `cpu` instead of `compact` for the full model.
+
+| Path | Purpose |
+| --- | --- |
+| `src/background.js` | Menu, shortcuts, reading the selection |
+| `src/player.js` | Queue and playback, in an offscreen page |
+| `src/kokoro-worker.js` | In-browser Kokoro |
+| `src/engines/` | One module per kind of voice source |
+| `src/lib/platform.js` | Browser-specific code |
+
+## Privacy and license
+
+See [PRIVACY.md](PRIVACY.md). The source is [MIT](LICENSE); the built extension includes other components, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
