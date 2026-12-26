@@ -1,6 +1,8 @@
 # Third-party notices
 
-Hearsay's own source code is under the MIT License. The built extension also contains:
+Hearsay's own source code is under the MIT License. The built extension as a whole is distributed
+under the GNU General Public License, version 3, because it includes eSpeak NG. Its complete source
+is at https://github.com/pavakpaul/hearsay. It contains:
 
 | Component | License | Source |
 | --- | --- | --- |
@@ -17,8 +19,6 @@ Hearsay's own source code is under the MIT License. The built extension also con
 The pronunciation rules in `src/g2p` are adapted from [misaki](https://github.com/hexgrad/misaki)
 (Apache-2.0), and through it from [cutlet](https://github.com/polm/cutlet) (MIT, Paul O'Leary McCann)
 and [pinyin-to-ipa](https://github.com/stefantaubert/pinyin-to-ipa) (MIT, Stefan Taubert).
-
-Because the built extension includes eSpeak NG, distributing it must also satisfy the GPL.
 
 The Japanese dictionary (mecab-ipadic, with its own permissive license from NAIST and ICOT) is not
 included either. It is downloaded from the kuromoji.js package on jsDelivr when the user chooses Japanese.

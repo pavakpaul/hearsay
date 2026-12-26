@@ -73,7 +73,8 @@ for (const [browser, outdir] of Object.entries(targets)) {
   await rm(outdir, { recursive: true, force: true });
   await mkdir(`${outdir}/ort`, { recursive: true });
   await cp('static', outdir, { recursive: true });
-  await cp('LICENSE', `${outdir}/LICENSE`);
+  await cp('LICENSE', `${outdir}/LICENSE-MIT`); // Hearsay's own code
+  await cp('node_modules/@echogarden/espeak-ng-emscripten/COPYING', `${outdir}/LICENSE`); // the whole package: GPL-3.0
   await cp('THIRD_PARTY_NOTICES.md', `${outdir}/THIRD_PARTY_NOTICES.md`);
   for (const ext of ['mjs', 'wasm']) {
     const file = `ort-wasm-simd-threaded.jsep.${ext}`;

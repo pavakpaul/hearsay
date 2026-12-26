@@ -54,4 +54,4 @@ To also test a real server, run `HEARSAY_SERVER=http://host:port node test/e2e.m
 
 ## Privacy and license
 
-See [PRIVACY.md](PRIVACY.md). The source is [MIT](LICENSE); the built extension includes other components, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [PRIVACY.md](PRIVACY.md). Hearsay's own source is [MIT](LICENSE). The built extension is distributed under GPL-3.0, because it includes eSpeak NG; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
